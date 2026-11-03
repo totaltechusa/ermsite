@@ -1,0 +1,902 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Folder;
+use App\Models\FolderFile;
+use App\Models\FolderSubfolder;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+
+class FolderController extends Controller
+{
+    private const BLOCKED_EXTENSIONS = [
+        'exe','bat','cmd','com','msi','vbs','vbe','jse','ws','wsf','wsc','wsh',
+        'ps1','ps2','psc1','psc2','msh','msh1','msh2','inf','reg','scf','lnk','pif',
+        'application','gadget','jar','jnlp','app','deb','rpm','dmg','pkg','run',
+        'sh','bash','zsh','fish','csh','ksh','php','php3','php4','php5','php7','phtml',
+        'php8','phar','asp','aspx','cshtml','vbhtml','jsp','cfm','pl','rb','lua',
+        'tcl','cgi','htaccess','htpasswd',
+        'dll','sys','drv','cpl','ocx','ax','acm',
+        'hta','scr','sct','shb','shs','xbap','xnk',
+        'action','workflow','command',
+    ];
+
+    private const BLOCKED_MIMES = [
+        'application/x-php','application/php','text/x-php','application/x-executable',
+        'application/x-msdownload','application/x-msdos-program',
+        'application/x-sh','application/x-csh',
+    ];
+
+    /**
+     * API: Get dynamic folders and files map for a specific user
+     */
+    public function getUserFoldersAndFiles(Request $request, $userId)
+    {
+        $user = User::find($userId);
+        if (!$user) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'User not found',
+            ], 404);
+        }
+
+        $folderSearch = $request->input('folder_search', $request->input('search'));
+        $folders = Folder::where('user_id', $user->id)
+            ->when($folderSearch, fn ($query) => $query->where('name', 'like', '%' . $folderSearch . '%'))
+            ->withCount('files')
+            ->orderBy('name')
+            ->paginate(min(max($request->integer('per_page', 20), 1), 100))
+            ->withQueryString();
+
+        $folderData = $folders->getCollection()
+            ->map(fn($f) => [
+                'id'        => $f->id,
+                'name'      => $f->name,
+                'fileCount' => $f->files_count,
+            ]);
+
+        $filesQuery = FolderFile::where('user_id', $user->id);
+        $folderId = $request->integer('folder_id');
+        if ($folderId > 0) {
+            $filesQuery->where('folder_id', $folderId);
+        } else {
+            $filesQuery->whereRaw('1 = 0');
+        }
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+            $filesQuery->where(function ($query) use ($search) {
+                $query->where('name', 'like', "%{$search}%")
+                    ->orWhere('sub_folder', 'like', "%{$search}%")
+                    ->orWhere('type', 'like', "%{$search}%")
+                    ->orWhere('admin_note', 'like', "%{$search}%");
+            });
+        }
+        if ($request->filled('sub_folder') && $request->input('sub_folder') !== 'all') {
+            $filesQuery->where('sub_folder', $request->input('sub_folder'));
+        }
+        $files = $filesQuery->orderByDesc('created_at')
+            ->paginate(min(max($request->integer('file_per_page', 20), 1), 100), ['*'], 'file_page')
+            ->withQueryString();
+
+        $filesMap = [];
+        foreach ($folderData as $folder) {
+            $filesMap[$folder['id']] = [];
+        }
+        foreach ($files->items() as $file) {
+            $filesMap[$file->folder_id][] = [
+                'id'               => $file->id,
+                'folder_id'        => $file->folder_id,
+                'name'             => $file->name,
+                'subFolder'        => $file->sub_folder,
+                'sub_folder'       => $file->sub_folder,
+                'uploadedBy'       => $file->uploaded_by ?: $user->name,
+                'type'             => $file->type ?: 'doc',
+                'size'             => $file->size ?: '512 KB',
+                'uploadedAt'       => $file->uploaded_at ?: ($file->created_at ? $file->created_at->format('d/m/Y h:i A') : ''),
+                'startDate'        => $file->start_date ?: '',
+                'endDate'          => $file->end_date ?: '',
+                'cancellationDate' => $file->cancellation_date ?: '',
+                'adminNote'        => $file->admin_note ?: '',
+                'url'              => $file->id ? "/files/{$file->id}/view" : $file->url,
+                'data'             => $file->data ?: ['title' => $file->name],
+            ];
+        }
+
+        $fileSubFolders = FolderFile::where('user_id', $user->id)
+            ->when($folderId > 0, fn ($query) => $query->where('folder_id', $folderId))
+            ->whereNotNull('sub_folder')
+            ->where('sub_folder', '!=', '')
+            ->distinct()
+            ->orderBy('sub_folder')
+            ->limit(100)
+            ->pluck('sub_folder')
+            ->all();
+        $savedSubFolders = FolderSubfolder::whereHas('folder', fn ($query) => $query->where('user_id', $user->id))
+            ->when($folderId > 0, fn ($query) => $query->where('folder_id', $folderId))
+            ->orderBy('name')
+            ->limit(100)
+            ->pluck('name')
+            ->all();
+        $existingSubFolders = collect($savedSubFolders)
+            ->merge($fileSubFolders)
+            ->unique()
+            ->sort()
+            ->values();
+
+        return response()->json([
+            'status'     => 'success',
+            'folders'    => $folderData->values(),
+            'foldersPagination' => [
+                'current_page' => $folders->currentPage(),
+                'last_page' => $folders->lastPage(),
+                'per_page' => $folders->perPage(),
+                'total' => $folders->total(),
+                'from' => $folders->firstItem(),
+                'to' => $folders->lastItem(),
+            ],
+            'filesMap'   => $filesMap,
+            'filesPagination' => [
+                'current_page' => $files->currentPage(),
+                'last_page' => $files->lastPage(),
+                'per_page' => $files->perPage(),
+                'total' => $files->total(),
+                'from' => $files->firstItem(),
+                'to' => $files->lastItem(),
+            ],
+            'subFolders' => $existingSubFolders,
+        ]);
+    }
+
+    /**
+     * API: List subfolders belonging to a folder.
+     */
+    public function indexSubfolders(Request $request, $folderId)
+    {
+        $folder = Folder::findOrFail($folderId);
+        $search = trim((string) $request->input('search', ''));
+        $subfolders = FolderSubfolder::where('folder_id', $folder->id)
+            ->when($search !== '', fn ($query) => $query->where('name', 'like', "%{$search}%"))
+            ->withCount(['files' => fn ($query) => $query->where('folder_id', $folder->id)])
+            ->orderBy('name')
+            ->paginate(min(max($request->integer('per_page', 20), 1), 100))
+            ->withQueryString();
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $subfolders->getCollection()->map(fn ($subfolder) => [
+                'id' => $subfolder->id,
+                'folder_id' => $subfolder->folder_id,
+                'name' => $subfolder->name,
+                'file_count' => $subfolder->files_count,
+            ])->values(),
+            'pagination' => [
+                'current_page' => $subfolders->currentPage(),
+                'last_page' => $subfolders->lastPage(),
+                'per_page' => $subfolders->perPage(),
+                'total' => $subfolders->total(),
+                'from' => $subfolders->firstItem(),
+                'to' => $subfolders->lastItem(),
+            ],
+        ]);
+    }
+
+    /**
+     * API: Create a subfolder in a folder.
+     */
+    public function storeSubfolder(Request $request, $folderId)
+    {
+        $folder = Folder::findOrFail($folderId);
+        $request->merge([
+            'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
+        ]);
+        $validated = $request->validate([
+            'name' => [
+                'required',
+                'string',
+                'max:30',
+                'regex:/^(?![0-9])/',
+                Rule::unique('folder_subfolders', 'name')->where(fn ($query) => $query->where('folder_id', $folder->id)),
+            ],
+        ], [
+            'name.required' => 'Subfolder name is required.',
+            'name.max' => 'Subfolder name cannot exceed 30 characters.',
+            'name.regex' => 'Subfolder name cannot start with a number.',
+            'name.unique' => 'A subfolder with this name already exists in this folder.',
+        ]);
+
+        $subfolder = FolderSubfolder::create([
+            'folder_id' => $folder->id,
+            'name' => $validated['name'],
+        ]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Subfolder created successfully.',
+            'data' => [
+                'id' => $subfolder->id,
+                'folder_id' => $subfolder->folder_id,
+                'name' => $subfolder->name,
+                'file_count' => 0,
+            ],
+        ], 201);
+    }
+
+    /**
+     * API: Rename a subfolder and its associated files.
+     */
+    public function updateSubfolder(Request $request, $id)
+    {
+        $subfolder = FolderSubfolder::findOrFail($id);
+        $request->merge([
+            'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
+        ]);
+        $validated = $request->validate([
+            'name' => [
+                'required',
+                'string',
+                'max:30',
+                'regex:/^(?![0-9])/',
+                Rule::unique('folder_subfolders', 'name')
+                    ->where(fn ($query) => $query->where('folder_id', $subfolder->folder_id))
+                    ->ignore($subfolder->id),
+            ],
+        ], [
+            'name.required' => 'Subfolder name is required.',
+            'name.max' => 'Subfolder name cannot exceed 30 characters.',
+            'name.regex' => 'Subfolder name cannot start with a number.',
+            'name.unique' => 'A subfolder with this name already exists in this folder.',
+        ]);
+
+        DB::transaction(function () use ($subfolder, $validated) {
+            FolderFile::where('folder_id', $subfolder->folder_id)
+                ->where('sub_folder', $subfolder->name)
+                ->update(['sub_folder' => $validated['name']]);
+            $subfolder->update(['name' => $validated['name']]);
+        });
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Subfolder updated successfully.',
+            'data' => [
+                'id' => $subfolder->id,
+                'folder_id' => $subfolder->folder_id,
+                'name' => $subfolder->name,
+                'file_count' => FolderFile::where('folder_id', $subfolder->folder_id)
+                    ->where('sub_folder', $subfolder->name)
+                    ->count(),
+            ],
+        ]);
+    }
+
+    /**
+     * API: Delete an empty subfolder.
+     */
+    public function deleteSubfolder($id)
+    {
+        $subfolder = FolderSubfolder::findOrFail($id);
+        $fileCount = FolderFile::where('folder_id', $subfolder->folder_id)
+            ->where('sub_folder', $subfolder->name)
+            ->count();
+
+        if ($fileCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Move or delete the files in this subfolder before deleting it.',
+            ], 409);
+        }
+
+        $subfolder->delete();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Subfolder deleted successfully.',
+        ]);
+    }
+
+    /**
+     * API: Create a new folder
+     */
+    public function createFolder(Request $request)
+    {
+        $request->merge([
+            'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
+        ]);
+        $validated = $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'name'    => ['required', 'string', 'max:30', 'regex:/^(?![0-9])/'],
+        ], [
+            'name.required' => 'Folder name is required.',
+            'name.max'      => 'Folder name cannot exceed 30 characters.',
+            'name.regex'    => 'Folder name cannot start with a number.',
+        ]);
+
+        $folder = Folder::create([
+            'user_id' => $validated['user_id'],
+            'name'    => trim($validated['name']),
+        ]);
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'Folder created successfully',
+            'data'    => [
+                'id'        => $folder->id,
+                'name'      => $folder->name,
+                'fileCount' => 0,
+            ],
+        ], 201);
+    }
+
+    /**
+     * API: Rename / update folder
+     */
+    public function updateFolder(Request $request, $id)
+    {
+        $request->merge([
+            'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
+        ]);
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:30', 'regex:/^(?![0-9])/'],
+        ], [
+            'name.required' => 'Folder name is required.',
+            'name.max'      => 'Folder name cannot exceed 30 characters.',
+            'name.regex'    => 'Folder name cannot start with a number.',
+        ]);
+
+        $folder = Folder::findOrFail($id);
+        $folder->update(['name' => trim($validated['name'])]);
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'Folder updated successfully',
+            'data'    => [
+                'id'        => $folder->id,
+                'name'      => $folder->name,
+                'fileCount' => $folder->files()->count(),
+            ],
+        ]);
+    }
+
+    /**
+     * API: Delete folder and its files
+     */
+    public function deleteFolder($id)
+    {
+        $folder = Folder::findOrFail($id);
+        $userId = $folder->user_id;
+        $deletedFileCount = $folder->files()->count();
+
+        $folder->delete();
+
+        // Update user's total_files
+        if ($userId) {
+            $user = User::find($userId);
+            if ($user) {
+                $user->total_files = FolderFile::where('user_id', $userId)->count();
+                $user->files_modified = (int) ($user->files_modified ?? 0) + 1;
+                $user->save();
+            }
+        }
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'Folder and files deleted successfully',
+        ]);
+    }
+
+    /**
+     * API: Store a new file in a folder
+     */
+    public function storeFile(Request $request)
+    {
+        $request->merge([
+            'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
+            'sub_folder' => is_string($request->input('sub_folder')) ? trim($request->input('sub_folder')) : $request->input('sub_folder'),
+        ]);
+        $validated = $request->validate([
+            'folder_id'         => 'required|exists:folders,id',
+            'user_id'           => 'required|exists:users,id',
+            'name'              => ['required', 'string', 'max:100', 'regex:/^(?![0-9])/'],
+            'sub_folder'        => ['nullable', 'string', 'max:30', 'regex:/^(?![0-9])/'],
+            'uploaded_by'       => 'nullable|string|max:255',
+            'type'              => 'nullable|string|max:50',
+            'size'              => 'nullable|string|max:50',
+            'start_date'        => 'nullable|string',
+            'end_date'          => 'nullable|string',
+            'cancellation_date' => 'nullable|string',
+            'admin_note'        => 'nullable|string',
+            'data'              => 'nullable',
+        ], [
+            'name.required'     => 'File name is required.',
+            'name.max'          => 'File name cannot exceed 100 characters.',
+            'name.regex'        => 'File name cannot start with a number.',
+            'sub_folder.max'    => 'Subfolder name cannot exceed 30 characters.',
+            'sub_folder.regex'  => 'Subfolder name cannot start with a number.',
+        ]);
+
+        $fileUrl = null;
+        $filePath = null;
+        $request->validate(['file' => 'nullable|file|max:51200']);
+
+        if ($request->hasFile('file')) {
+            $uploadedFile = $request->file('file');
+            $ext = strtolower($uploadedFile->getClientOriginalExtension());
+            $mime = $uploadedFile->getMimeType();
+
+            if (in_array($ext, self::BLOCKED_EXTENSIONS, true)) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => "File type \".{$ext}\" is not allowed for security reasons.",
+                ], 422);
+            }
+
+            if (in_array($mime, self::BLOCKED_MIMES, true)) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => "This file type is not allowed for security reasons.",
+                ], 422);
+            }
+
+            $path = $uploadedFile->store('uploads', 'public');
+            $filePath = $path;
+            $fileUrl = Storage::url($path);
+        }
+
+        if (!empty($validated['sub_folder'])) {
+            FolderSubfolder::firstOrCreate([
+                'folder_id' => $validated['folder_id'],
+                'name' => $validated['sub_folder'],
+            ]);
+        }
+
+        $folderFile = FolderFile::create([
+            'folder_id'         => $validated['folder_id'],
+            'user_id'           => $validated['user_id'],
+            'name'              => $validated['name'],
+            'sub_folder'        => $validated['sub_folder'] ?? null,
+            'uploaded_by'       => $validated['uploaded_by'] ?? null,
+            'type'              => $validated['type'] ?? 'doc',
+            'size'              => $validated['size'] ?? '512 KB',
+            'file_path'         => $filePath,
+            'url'               => $fileUrl,
+            'uploaded_at'       => now()->format('d/m/Y h:i A'),
+            'start_date'        => $validated['start_date'] ?? now()->format('Y-m-d'),
+            'end_date'          => $validated['end_date'] ?? null,
+            'cancellation_date' => $validated['cancellation_date'] ?? null,
+            'admin_note'        => $validated['admin_note'] ?? null,
+            'data'              => is_array($validated['data'] ?? null) ? $validated['data'] : ['title' => $validated['name']],
+        ]);
+
+        // Update user total_files count
+        $user = User::find($validated['user_id']);
+        if ($user) {
+            $user->total_files = FolderFile::where('user_id', $user->id)->count();
+            $user->files_modified = (int) ($user->files_modified ?? 0) + 1;
+            $user->save();
+        }
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'File added successfully',
+            'data'    => [
+                'id'               => $folderFile->id,
+                'folder_id'        => $folderFile->folder_id,
+                'name'             => $folderFile->name,
+                'subFolder'        => $folderFile->sub_folder,
+                'sub_folder'       => $folderFile->sub_folder,
+                'uploadedBy'       => $folderFile->uploaded_by ?: ($user ? $user->name : 'User'),
+                'type'             => $folderFile->type,
+                'size'             => $folderFile->size,
+                'uploadedAt'       => $folderFile->uploaded_at,
+                'startDate'        => $folderFile->start_date ?: '',
+                'endDate'          => $folderFile->end_date ?: '',
+                'cancellationDate' => $folderFile->cancellation_date ?: '',
+                'adminNote'        => $folderFile->admin_note ?: '',
+                'url'              => "/files/{$folderFile->id}/view",
+                'data'             => $folderFile->data ?: ['title' => $folderFile->name],
+            ],
+        ], 201);
+    }
+
+    /**
+     * API: Store up to 10 documents, 10 images, and 10 videos in one request.
+     */
+    public function storeFiles(Request $request)
+    {
+        $subFolder = $request->input('sub_folder');
+        $names = $request->input('names');
+        $request->merge([
+            'sub_folder' => is_string($subFolder) ? trim($subFolder) : $subFolder,
+            'names' => is_array($names)
+                ? array_map(static fn ($name) => is_string($name) ? trim($name) : $name, $names)
+                : $names,
+        ]);
+        $validated = $request->validate([
+            'folder_id' => 'required|exists:folders,id',
+            'user_id' => 'required|exists:users,id',
+            'file_count' => 'required|integer|min:1|max:30',
+            'files' => 'required|array|min:1|max:30',
+            'files.*' => 'required|file|max:51200',
+            'names' => 'required|array|min:1|max:30',
+            'names.*' => ['required', 'string', 'max:100', 'regex:/^(?![0-9])/'],
+            'sub_folder' => ['nullable', 'string', 'max:30', 'regex:/^(?![0-9])/'],
+            'uploaded_by' => 'nullable|string|max:255',
+            'admin_note' => 'nullable|string',
+        ], [
+            'names.*.max' => 'File name cannot exceed 100 characters.',
+            'names.*.regex' => 'File name cannot start with a number.',
+            'sub_folder.max' => 'Subfolder name cannot exceed 30 characters.',
+            'sub_folder.regex' => 'Subfolder name cannot start with a number.',
+        ]);
+
+        $folder = Folder::findOrFail($validated['folder_id']);
+        if ((int) $folder->user_id !== (int) $validated['user_id']) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'The selected folder does not belong to this user.',
+            ], 422);
+        }
+
+        $uploads = $request->file('files');
+        if (count($uploads) !== (int) $validated['file_count']) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'The server did not receive all selected files. Configure PHP to accept at least 30 files per request and ensure the request size limit supports the selected files.',
+            ], 422);
+        }
+        if (count($validated['names']) !== count($uploads)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Each selected file must have a valid file name.',
+            ], 422);
+        }
+
+        $counts = ['file' => 0, 'image' => 0, 'video' => 0];
+        $types = [];
+        $imageExtensions = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'tiff', 'heic'];
+        $videoExtensions = ['mp4', 'webm', 'ogg', 'mov', 'mkv', 'avi', '3gp', 'wmv', 'flv', 'm4v'];
+
+        foreach ($uploads as $index => $upload) {
+            $extension = strtolower($upload->getClientOriginalExtension());
+            $mime = $upload->getMimeType();
+
+            if (in_array($extension, self::BLOCKED_EXTENSIONS, true)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "File type \".{$extension}\" is not allowed for security reasons.",
+                ], 422);
+            }
+            if (in_array($mime, self::BLOCKED_MIMES, true)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "File type for \"{$upload->getClientOriginalName()}\" is not allowed for security reasons.",
+                ], 422);
+            }
+
+            $category = str_starts_with($mime, 'image/') || in_array($extension, $imageExtensions, true)
+                ? 'image'
+                : (str_starts_with($mime, 'video/') || in_array($extension, $videoExtensions, true)
+                    ? 'video'
+                    : 'file');
+            $counts[$category]++;
+            $types[$index] = match ($category) {
+                'image' => 'photo',
+                'video' => 'video',
+                default => match ($extension) {
+                    'pdf' => 'pdf',
+                    'xls', 'xlsx', 'csv' => 'excel',
+                    default => 'doc',
+                },
+            };
+        }
+
+        foreach ($counts as $category => $count) {
+            if ($count > 10) {
+                $label = $category === 'image' ? 'images' : ($category === 'video' ? 'videos' : 'files');
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "You can upload a maximum of 10 {$label} in one request.",
+                ], 422);
+            }
+        }
+
+        $storedPaths = [];
+        try {
+            $createdFiles = DB::transaction(function () use ($validated, $uploads, $types, &$storedPaths) {
+                $user = User::findOrFail($validated['user_id']);
+                $createdFiles = [];
+
+                if (!empty($validated['sub_folder'])) {
+                    FolderSubfolder::firstOrCreate([
+                        'folder_id' => $validated['folder_id'],
+                        'name' => $validated['sub_folder'],
+                    ]);
+                }
+
+                foreach ($uploads as $index => $upload) {
+                    $path = $upload->store('uploads', 'public');
+                    if (!$path) {
+                        throw new \RuntimeException("Could not store uploaded file {$upload->getClientOriginalName()}.");
+                    }
+                    $storedPaths[] = $path;
+
+                    $originalName = $validated['names'][$index] ?? $upload->getClientOriginalName();
+                    $file = FolderFile::create([
+                        'folder_id' => $validated['folder_id'],
+                        'user_id' => $validated['user_id'],
+                        'name' => $originalName,
+                        'sub_folder' => $validated['sub_folder'] ?? null,
+                        'uploaded_by' => $validated['uploaded_by'] ?? $user->name,
+                        'type' => $types[$index],
+                        'size' => $this->formatFileSize($upload->getSize()),
+                        'file_path' => $path,
+                        'url' => Storage::url($path),
+                        'uploaded_at' => now()->format('d/m/Y h:i A'),
+                        'start_date' => now()->format('Y-m-d'),
+                        'admin_note' => $validated['admin_note'] ?? null,
+                        'data' => ['title' => $originalName],
+                    ]);
+
+                    $createdFiles[] = [
+                        'id' => $file->id,
+                        'folder_id' => $file->folder_id,
+                        'name' => $file->name,
+                        'subFolder' => $file->sub_folder,
+                        'sub_folder' => $file->sub_folder,
+                        'uploadedBy' => $file->uploaded_by,
+                        'type' => $file->type,
+                        'size' => $file->size,
+                        'uploadedAt' => $file->uploaded_at,
+                        'startDate' => $file->start_date,
+                        'endDate' => '',
+                        'cancellationDate' => '',
+                        'adminNote' => $file->admin_note ?: '',
+                        'url' => "/files/{$file->id}/view",
+                        'data' => $file->data,
+                    ];
+                }
+
+                $user->total_files = FolderFile::where('user_id', $user->id)->count();
+                $user->files_modified = (int) ($user->files_modified ?? 0) + count($createdFiles);
+                $user->save();
+
+                return $createdFiles;
+            });
+        } catch (\Throwable $exception) {
+            Storage::disk('public')->delete($storedPaths);
+            throw $exception;
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => count($createdFiles) . ' file(s) uploaded successfully.',
+            'data' => $createdFiles,
+        ], 201);
+    }
+
+    private function formatFileSize(int $bytes): string
+    {
+        if ($bytes < 1024) {
+            return $bytes . ' B';
+        }
+
+        $units = ['KB', 'MB', 'GB'];
+        $size = $bytes / 1024;
+        foreach ($units as $unit) {
+            if ($size < 1024 || $unit === 'GB') {
+                return round($size, 1) . ' ' . $unit;
+            }
+            $size /= 1024;
+        }
+
+        return round($size, 1) . ' GB';
+    }
+
+    /**
+     * API: Update file details (dates, notes, name)
+     */
+    public function updateFile(Request $request, $id)
+    {
+        $name = $request->input('name');
+        if (is_string($name)) {
+            $request->merge(['name' => trim($name)]);
+        }
+        $validated = $request->validate([
+            'name'              => ['sometimes', 'required', 'string', 'max:100', 'regex:/^(?![0-9])/'],
+            'start_date'        => 'nullable|string',
+            'end_date'          => 'nullable|string',
+            'cancellation_date' => 'nullable|string',
+            'admin_note'        => 'nullable|string',
+        ], [
+            'name.required' => 'File name is required.',
+            'name.max'      => 'File name cannot exceed 100 characters.',
+            'name.regex'    => 'File name cannot start with a number.',
+        ]);
+
+        $file = FolderFile::findOrFail($id);
+        $file->update($validated);
+
+        if ($file->user_id) {
+            $user = User::find($file->user_id);
+            if ($user) {
+                $user->files_modified = (int) ($user->files_modified ?? 0) + 1;
+                $user->save();
+            }
+        }
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'File updated successfully',
+            'data'    => $file,
+        ]);
+    }
+
+    /**
+     * API: Update file admin note
+     */
+    public function updateFileNote(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'admin_note' => 'nullable|string',
+        ]);
+
+        $file = FolderFile::findOrFail($id);
+        $file->update(['admin_note' => $validated['admin_note'] ?? '']);
+
+        if ($file->user_id) {
+            $user = User::find($file->user_id);
+            if ($user) {
+                $user->files_modified = (int) ($user->files_modified ?? 0) + 1;
+                $user->save();
+            }
+        }
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'Admin note updated',
+            'data'    => $file,
+        ]);
+    }
+
+    /**
+     * API: Delete file
+     */
+    public function deleteFile($id)
+    {
+        $file = FolderFile::findOrFail($id);
+        $userId = $file->user_id;
+
+        $file->delete();
+
+        if ($userId) {
+            $user = User::find($userId);
+            if ($user) {
+                $user->total_files = FolderFile::where('user_id', $userId)->count();
+                $user->files_modified = (int) ($user->files_modified ?? 0) + 1;
+                $user->save();
+            }
+        }
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'File deleted successfully',
+        ]);
+    }
+
+    /**
+     * API / Web: View uploaded file directly as-is in a new tab
+     */
+    public function viewFile($id)
+    {
+        $file = FolderFile::findOrFail($id);
+
+        $disk = Storage::disk('public');
+        $targetPath = null;
+        if ($file->file_path && $disk->exists($file->file_path)) {
+            $targetPath = $file->file_path;
+        } elseif ($file->url) {
+            $filename = basename($file->url);
+            if ($disk->exists('uploads/' . $filename)) {
+                $targetPath = 'uploads/' . $filename;
+            }
+        }
+
+        if (!$targetPath) {
+            abort(404, 'File not found on server.');
+        }
+
+        $fullPath = $disk->path($targetPath);
+        $mimeType = $disk->mimeType($targetPath) ?: 'application/octet-stream';
+        $inlineMimeTypes = [
+            'application/pdf',
+            'image/jpeg',
+            'image/png',
+            'image/gif',
+            'image/webp',
+            'image/bmp',
+            'image/avif',
+            'video/mp4',
+            'video/webm',
+            'audio/mpeg',
+            'audio/ogg',
+            'audio/wav',
+            'text/plain',
+            'text/csv',
+        ];
+
+        if (!in_array($mimeType, $inlineMimeTypes, true)) {
+            return response()->view('files.unsupported-preview', [
+                'file' => $file,
+                'downloadUrl' => route('files.download', $file->id),
+            ]);
+        }
+
+        return response()->file($fullPath, [
+            'Content-Disposition' => 'inline',
+            'Content-Type' => $mimeType,
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
+     * API / Web: Stream raw file content for in-browser viewer parsing
+     */
+    public function rawFile($id)
+    {
+        $file = FolderFile::findOrFail($id);
+
+        $disk = Storage::disk('public');
+        $targetPath = null;
+        if ($file->file_path && $disk->exists($file->file_path)) {
+            $targetPath = $file->file_path;
+        } elseif ($file->url) {
+            $filename = basename($file->url);
+            if ($disk->exists('uploads/' . $filename)) {
+                $targetPath = 'uploads/' . $filename;
+            }
+        }
+
+        if (!$targetPath) {
+            abort(404, 'File not found on server.');
+        }
+
+        $fullPath = $disk->path($targetPath);
+
+        return response()->file($fullPath, [
+            'Content-Disposition' => 'inline',
+            'Access-Control-Allow-Origin' => '*',
+        ]);
+    }
+
+    /**
+     * Web: Force-download a file with the original file name.
+     */
+    public function downloadFile($id)
+    {
+        $file = FolderFile::findOrFail($id);
+
+        $disk = Storage::disk('public');
+        $targetPath = null;
+        if ($file->file_path && $disk->exists($file->file_path)) {
+            $targetPath = $file->file_path;
+        } elseif ($file->url) {
+            $filename = basename($file->url);
+            if ($disk->exists('uploads/' . $filename)) {
+                $targetPath = 'uploads/' . $filename;
+            }
+        }
+
+        if (!$targetPath) {
+            abort(404, 'File not found on server.');
+        }
+
+        $fullPath = $disk->path($targetPath);
+        $downloadName = $file->name ?: basename($targetPath);
+
+        return response()->download($fullPath, $downloadName);
+    }
+}

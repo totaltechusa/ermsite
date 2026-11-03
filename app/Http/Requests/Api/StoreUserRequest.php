@@ -1,0 +1,64 @@
+<?php
+
+namespace App\Http\Requests\Api;
+
+use App\Rules\NotDisposableEmail;
+
+class StoreUserRequest extends ApiFormRequest
+{
+    public function rules(): array
+    {
+        return [
+            'first_name' => ['required', 'string', 'max:255', 'regex:/^(?![0-9])/'],
+            'last_name' => ['required', 'string', 'max:255', 'regex:/^(?![0-9])/'],
+            'email' => ['bail', 'required', 'email', 'max:255', 'unique:users,email', new NotDisposableEmail()],
+            'role' => ['nullable', 'string', 'max:50'],
+            'status' => ['nullable', 'string', 'in:active,inactive'],
+            'country_code' => ['nullable', 'string', 'max:10'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'pincode' => ['nullable', 'string', 'regex:/^[0-9a-zA-Z]{5,10}$/'],
+            'dob' => ['nullable', 'date', 'before_or_equal:today'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'city' => ['nullable', 'string', 'max:100'],
+            'country' => ['nullable', 'string', 'max:100'],
+            'family_members' => ['nullable', 'integer'],
+            'nationality' => ['nullable', 'string', 'max:100'],
+            'insurance' => ['nullable', 'string', 'max:255'],
+            'marital_status' => ['nullable', 'string', 'max:50'],
+            'desired_job' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string'],
+            'service' => ['nullable', 'string', 'max:100'],
+            'consultant' => ['nullable', 'string', 'max:255'],
+            'profile_photo' => ['nullable', 'image', 'max:2048'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'first_name.required' => 'First name is required.',
+            'first_name.regex' => 'First name cannot start with a number.',
+            'last_name.required' => 'Last name is required.',
+            'last_name.regex' => 'Last name cannot start with a number.',
+            'pincode.regex' => 'Pincode must be between 5 and 10 alphanumeric characters.',
+            'email.required' => 'Email address is required.',
+            'email.unique' => 'This email address is already registered. Please use a different email.',
+            'email.email' => 'Please enter a valid email address.',
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $normalized = [];
+        foreach (['first_name', 'last_name', 'pincode', 'email'] as $field) {
+            $value = $this->input($field);
+            if (is_string($value)) {
+                $normalized[$field] = trim($value);
+            }
+        }
+        if (isset($normalized['email'])) {
+            $normalized['email'] = strtolower($normalized['email']);
+        }
+        $this->merge($normalized);
+    }
+}
