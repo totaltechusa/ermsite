@@ -15,9 +15,12 @@ use App\Repositories\UserInterface;
 use App\Services\SecurityValidator;
 use App\Services\UserPasswordSetupService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
@@ -187,6 +190,260 @@ class UserController extends Controller
     /**
      * Inertia View: Dashboard with live database statistics & recent users
      */
+    public function dashboardApi(Request $request)
+    {
+        $user = $request->user();
+        $userTodoQuery = Todo::where(function ($query) use ($user) {
+            $query->where('user_id', $user->id)
+                ->orWhereHas('users', fn ($users) => $users->where('users.id', $user->id));
+        });
+
+        $countTasksByStatus = function (string $status) use ($userTodoQuery, $user): int {
+            $query = clone $userTodoQuery;
+            $query->where(function ($statusQuery) use ($status, $user) {
+                $statusQuery->whereExists(function ($pivotQuery) use ($status, $user) {
+                    $pivotQuery->selectRaw('1')
+                        ->from('todo_user')
+                        ->whereColumn('todo_user.todo_id', 'todos.id')
+                        ->where('todo_user.user_id', $user->id);
+                    $this->applyTodoStatusFilter($pivotQuery, 'todo_user', $status);
+                })->orWhere(function ($legacyQuery) use ($status, $user) {
+                    $legacyQuery->where('todos.user_id', $user->id)
+                        ->whereNotExists(function ($pivotQuery) use ($user) {
+                            $pivotQuery->selectRaw('1')
+                                ->from('todo_user')
+                                ->whereColumn('todo_user.todo_id', 'todos.id')
+                                ->where('todo_user.user_id', $user->id);
+                        });
+                    $this->applyTodoStatusFilter($legacyQuery, 'todos', $status);
+                });
+            });
+
+            return $query->count();
+        };
+
+        $taskCounts = [
+            'total' => (clone $userTodoQuery)->count(),
+            'pending' => $countTasksByStatus('pending'),
+            'in_progress' => $countTasksByStatus('in_progress'),
+            'completed' => $countTasksByStatus('completed'),
+        ];
+
+        $tasks = (clone $userTodoQuery)
+            ->with(['users' => fn ($users) => $users->where('users.id', $user->id)])
+            ->orderByDesc('created_at')
+            ->paginate(min(max($request->integer('task_per_page', 20), 1), 100), ['*'], 'task_page');
+        $tasks->through(function (Todo $todo) use ($user) {
+            $assignment = $todo->users->first();
+            $status = strtolower($assignment
+                ? ($assignment->pivot->status ?: ($assignment->pivot->completed ? 'completed' : 'pending'))
+                : ($todo->status ?: ($todo->completed ? 'completed' : 'pending')));
+            if ($status === 'inprogress') {
+                $status = 'in_progress';
+            }
+
+            return [
+                'id' => $todo->id,
+                'title' => $todo->title,
+                'status' => $status,
+                'completed' => $assignment
+                    ? (bool) ($assignment->pivot->completed || $assignment->pivot->status === 'completed')
+                    : (bool) ($todo->completed || $status === 'completed'),
+                'created_at' => $todo->created_at?->format('d/m/Y h:i A') ?? '',
+                'due_date' => $todo->due_date?->format('Y-m-d'),
+            ];
+        });
+
+        $folders = Folder::where('user_id', $user->id)
+            ->withCount('files')
+            ->orderBy('name')
+            ->paginate(min(max($request->integer('folder_per_page', 20), 1), 100), ['*'], 'folder_page');
+        $folderData = $folders->getCollection()->map(fn (Folder $folder) => [
+            'id' => $folder->id,
+            'name' => $folder->name,
+            'fileCount' => $folder->files_count,
+        ])->values();
+
+        $recentFiles = FolderFile::where('user_id', $user->id)
+            ->with('folder:id,name')
+            ->orderByDesc('created_at')
+            ->limit(8)
+            ->get()
+            ->map(fn (FolderFile $file) => [
+                'id' => $file->id,
+                'name' => $file->name,
+                'folderName' => $file->folder?->name ?? 'General',
+                'subFolder' => $file->sub_folder ?: 'Root',
+                'type' => $file->type ?: 'doc',
+                'size' => $file->size ?: '512 KB',
+                'uploadedAt' => $file->uploaded_at ?: ($file->created_at?->format('d/m/Y h:i A') ?? ''),
+                'viewUrl' => url("/api/v1/files/{$file->id}/view"),
+            ])->values();
+
+        $subfolders = FolderFile::where('user_id', $user->id)
+            ->whereNotNull('sub_folder')
+            ->where('sub_folder', '!=', '')
+            ->distinct()
+            ->orderBy('sub_folder')
+            ->limit(100)
+            ->pluck('sub_folder')
+            ->values();
+
+        $firstName = $user->first_name ?: ($user->name ? explode(' ', $user->name)[0] : '');
+        $lastName = $user->last_name ?: ($user->name && count(explode(' ', $user->name)) > 1
+            ? implode(' ', array_slice(explode(' ', $user->name), 1))
+            : '');
+
+        return response()->json([
+            'status' => 'success',
+            'data' => [
+                'stats' => [
+                    'tasks' => $taskCounts,
+                    'files' => FolderFile::where('user_id', $user->id)->count(),
+                    'folders' => (clone $folders)->total(),
+                ],
+                'tasks' => [
+                    'data' => $tasks->items(),
+                    'pagination' => $this->paginationData($tasks),
+                ],
+                'folders' => [
+                    'data' => $folderData,
+                    'pagination' => $this->paginationData($folders),
+                ],
+                'recent_files' => $recentFiles,
+                'sub_folders' => $subfolders,
+                'profile' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'first_name' => $firstName,
+                    'last_name' => $lastName,
+                    'email' => $user->email,
+                    'profile_photo_url' => $user->profile_photo_url,
+                    'country_code' => $user->country_code ?: '+1',
+                    'phone' => $user->phone,
+                    'city' => $user->city,
+                    'country' => $user->country,
+                    'email_verified_at' => $user->email_verified_at?->toISOString(),
+                    'is_verified' => !is_null($user->email_verified_at),
+                    'last_login_at' => $user->last_login_at?->format('d/m/Y h:i A') ?? 'Never',
+                ],
+            ],
+        ]);
+    }
+
+    public function adminDashboardApi(Request $request)
+    {
+        $validated = $request->validate([
+            'period' => ['sometimes', 'string', Rule::in(['7days', '30days', '90days', 'alltime', 'custom'])],
+            'from_date' => ['required_if:period,custom', 'nullable', 'date_format:Y-m-d'],
+            'to_date' => ['required_if:period,custom', 'nullable', 'date_format:Y-m-d', 'after_or_equal:from_date'],
+        ]);
+        $period = $validated['period'] ?? '7days';
+        $from = null;
+        $to = null;
+
+        if ($period === 'custom') {
+            $from = Carbon::createFromFormat('Y-m-d', $validated['from_date'])->startOfDay();
+            $to = Carbon::createFromFormat('Y-m-d', $validated['to_date'])->endOfDay();
+        } elseif ($period !== 'alltime') {
+            $days = ['7days' => 7, '30days' => 30, '90days' => 90][$period];
+            $from = now()->subDays($days - 1)->startOfDay();
+            $to = now()->endOfDay();
+        }
+
+        $applyDateRange = static function ($query, string $column = 'created_at') use ($from, $to) {
+            if ($from && $to) {
+                $query->whereBetween($column, [$from, $to]);
+            }
+
+            return $query;
+        };
+
+        $usersQuery = $applyDateRange(User::query());
+        $filesQuery = $applyDateRange(FolderFile::query());
+        $newUsersCount = (clone $usersQuery)->count();
+        $filesCount = (clone $filesQuery)->count();
+        $totalUsers = User::count();
+        $totalFiles = FolderFile::count();
+        if ($period === 'alltime' && $totalFiles === 0) {
+            $totalFiles = (int) User::sum('total_files');
+        }
+
+        $recentUsers = $applyDateRange(User::query())
+            ->orderByDesc('created_at')
+            ->limit(8)
+            ->get()
+            ->map(fn (User $user) => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role ?? 'user',
+                'status' => $user->status ?? 'active',
+                'profile_photo_url' => $user->profile_photo_url,
+                'date' => $user->created_at?->format('d/m/Y h:i A') ?? '-',
+                'registerDate' => $user->created_at?->format('d/m/Y h:i A') ?? '-',
+                'lastLogin' => $user->last_login_at?->format('d/m/Y h:i A') ?? 'Never',
+            ])->values();
+
+        $recentUploads = $applyDateRange(FolderFile::with('user'))
+            ->orderByDesc('created_at')
+            ->limit(6)
+            ->get()
+            ->map(fn (FolderFile $file) => [
+                'id' => $file->id,
+                'title' => $file->name,
+                'date' => $file->uploaded_at ?: ($file->created_at?->format('d/m/Y h:i A') ?? 'Today'),
+                'uploadedBy' => $file->uploaded_by ?: ($file->user?->name ?? 'User'),
+                'done' => !empty($file->admin_note),
+            ])->values();
+
+        $recentTodos = $applyDateRange(Todo::with(['user:id,name', 'users:id,name']))
+            ->orderByDesc('created_at')
+            ->limit(7)
+            ->get()
+            ->map(function (Todo $todo) {
+                $names = $todo->users->pluck('name')->all();
+                if (empty($names) && $todo->user) {
+                    $names = [$todo->user->name];
+                }
+                $status = strtolower($todo->status ?: ($todo->completed ? 'completed' : 'pending'));
+                if ($status === 'inprogress') {
+                    $status = 'in_progress';
+                }
+
+                return [
+                    'id' => $todo->id,
+                    'text' => $todo->title,
+                    'status' => ucfirst(str_replace('_', ' ', $status)),
+                    'completed' => (bool) ($todo->completed || $status === 'completed'),
+                    'userName' => $names ? implode(', ', $names) : 'Unassigned',
+                    'due_date' => $todo->due_date?->format('Y-m-d'),
+                ];
+            })->values();
+
+        return response()->json([
+            'status' => 'success',
+            'data' => [
+                'filters' => [
+                    'period' => $period,
+                    'from_date' => $from?->toDateString(),
+                    'to_date' => $to?->toDateString(),
+                ],
+                'stats' => [
+                    'newUsers' => $period === 'alltime' ? $totalUsers : $newUsersCount,
+                    'files' => $period === 'alltime' ? $totalFiles : $filesCount,
+                    'consultants' => $applyDateRange(User::where('role', 'consultant'))->count(),
+                    'promoters' => $applyDateRange(User::where('role', 'promoter'))->count(),
+                    'totalUsers' => $totalUsers,
+                    'totalFiles' => $totalFiles,
+                ],
+                'recent_users' => $recentUsers,
+                'recent_uploads' => $recentUploads,
+                'recent_todos' => $recentTodos,
+            ],
+        ]);
+    }
+
     public function dashboardPage()
     {
         $authUser = auth()->user();
@@ -906,5 +1163,21 @@ class UserController extends Controller
         $authUser->save();
 
         return $this->successResponse('Your password has been changed successfully.');
+    }
+
+    /**
+     * Deactivate the authenticated user's account and revoke all active sessions.
+     */
+    public function deactivateAccount(Request $request)
+    {
+        $user = $request->user();
+        $user->forceFill(['status' => 'inactive'])->save();
+        $user->delete();
+
+        if (Auth::guard('web')->check()) {
+            Auth::guard('web')->logout();
+        }
+
+        return $this->successResponse('Your account has been deactivated.');
     }
 }

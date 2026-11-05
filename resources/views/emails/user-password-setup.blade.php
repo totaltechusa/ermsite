@@ -9,7 +9,7 @@
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;">
         <tr>
             <td style="padding:36px;text-align:center;">
-                <img src="{{ asset('logo.png') }}" alt="Employee Relationship Management" width="220" style="display:block;width:220px;max-width:100%;height:auto;margin:0 auto 28px;">
+                <img src="{{ $message->embed(public_path('logo.png')) }}" alt="Employee Relationship Management" width="220" style="display:block;width:220px;max-width:100%;height:auto;margin:0 auto 28px;">
                 <h1 style="margin:0 0 16px;color:#0a3161;font-size:24px;">Set up your password</h1>
                 <p style="margin:0 0 12px;font-size:15px;line-height:1.6;text-align:left;">Hello {{ $user->first_name ?: $user->name }},</p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.6;text-align:left;">An account has been created for you. Use the button below to set your password and sign in.</p>

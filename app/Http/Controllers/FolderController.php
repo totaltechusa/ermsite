@@ -31,6 +31,41 @@ class FolderController extends Controller
         'application/x-sh','application/x-csh',
     ];
 
+    private const PREVIEWABLE_MIMES = [
+        'application/pdf',
+        'image/jpeg',
+        'image/png',
+        'image/gif',
+        'image/webp',
+        'image/bmp',
+        'image/avif',
+        'video/mp4',
+        'video/webm',
+        'audio/mpeg',
+        'audio/ogg',
+        'audio/wav',
+        'text/plain',
+        'text/csv',
+    ];
+
+    private function isAdmin(): bool
+    {
+        return strtolower((string) auth()->user()?->role) === 'admin';
+    }
+
+    private function authorizeFolder(Folder $folder): void
+    {
+        abort_unless($this->isAdmin() || (int) $folder->user_id === (int) auth()->id(), 403);
+    }
+
+    private function authorizeFile(FolderFile $file): void
+    {
+        $folder = $file->folder;
+        abort_if(!$folder, 404);
+        $this->authorizeFolder($folder);
+        abort_unless($this->isAdmin() || (int) $file->user_id === (int) auth()->id(), 403);
+    }
+
     /**
      * API: Get dynamic folders and files map for a specific user
      */
@@ -43,6 +78,7 @@ class FolderController extends Controller
                 'message' => 'User not found',
             ], 404);
         }
+        abort_unless($this->isAdmin() || (int) $user->id === (int) $request->user()->id, 403);
 
         $folderSearch = $request->input('folder_search', $request->input('search'));
         $folders = Folder::where('user_id', $user->id)
@@ -72,7 +108,7 @@ class FolderController extends Controller
                 $query->where('name', 'like', "%{$search}%")
                     ->orWhere('sub_folder', 'like', "%{$search}%")
                     ->orWhere('type', 'like', "%{$search}%")
-                    ->orWhere('admin_note', 'like', "%{$search}%");
+                    ->when($this->isAdmin(), fn ($notes) => $notes->orWhere('admin_note', 'like', "%{$search}%"));
             });
         }
         if ($request->filled('sub_folder') && $request->input('sub_folder') !== 'all') {
@@ -83,11 +119,22 @@ class FolderController extends Controller
             ->withQueryString();
 
         $filesMap = [];
-        foreach ($folderData as $folder) {
-            $filesMap[$folder['id']] = [];
+
+        $folderIds = $folderData->pluck('id')->values()->toArray();
+
+        foreach ($folderIds as $folderId) {
+            $filesMap[] = [];
         }
+
         foreach ($files->items() as $file) {
-            $filesMap[$file->folder_id][] = [
+
+            $folderIndex = array_search($file->folder_id, $folderIds);
+
+            if ($folderIndex === false) {
+                continue;
+            }
+
+            $filesMap[$folderIndex][] = [
                 'id'               => $file->id,
                 'folder_id'        => $file->folder_id,
                 'name'             => $file->name,
@@ -100,7 +147,7 @@ class FolderController extends Controller
                 'startDate'        => $file->start_date ?: '',
                 'endDate'          => $file->end_date ?: '',
                 'cancellationDate' => $file->cancellation_date ?: '',
-                'adminNote'        => $file->admin_note ?: '',
+                'adminNote'        => $this->isAdmin() ? ($file->admin_note ?: '') : '',
                 'url'              => $file->id ? "/files/{$file->id}/view" : $file->url,
                 'data'             => $file->data ?: ['title' => $file->name],
             ];
@@ -151,12 +198,145 @@ class FolderController extends Controller
         ]);
     }
 
+    public function getMyFoldersAndFiles(Request $request)
+    {
+        return $this->getUserFoldersAndFiles($request, $request->user()->id);
+    }
+
+    public function getAdminUserFoldersAndFiles(Request $request, $userId)
+    {
+        abort_unless($this->isAdmin(), 403);
+
+        return $this->getUserFoldersAndFiles($request, $userId);
+    }
+
+    public function indexMySubfolders(Request $request, $folderId)
+    {
+        $folder = Folder::where('user_id', $request->user()->id)->findOrFail($folderId);
+
+        return $this->indexSubfolders($request, $folder->id);
+    }
+
+    public function indexAdminUserSubfolders(Request $request, $userId, $folderId)
+    {
+        abort_unless($this->isAdmin(), 403);
+        $folder = Folder::where('user_id', $userId)->findOrFail($folderId);
+
+        return $this->indexSubfolders($request, $folder->id);
+    }
+
+    public function indexMyFolderFiles(Request $request, $folderId)
+    {
+        return $this->indexFolderFilesForUser($request, (int) $request->user()->id, (int) $folderId);
+    }
+
+    public function indexAdminUserFolderFiles(Request $request, $userId, $folderId)
+    {
+        abort_unless($this->isAdmin(), 403);
+
+        return $this->indexFolderFilesForUser($request, (int) $userId, (int) $folderId);
+    }
+
+    public function indexMySubfolderFiles(Request $request, $folderId, $subfolderId)
+    {
+        $folder = Folder::where('user_id', $request->user()->id)->findOrFail($folderId);
+        $subfolder = FolderSubfolder::where('folder_id', $folder->id)->findOrFail($subfolderId);
+        $request->merge(['sub_folder' => $subfolder->name]);
+
+        return $this->indexFolderFilesForUser($request, (int) $request->user()->id, (int) $folder->id);
+    }
+
+    public function indexAdminUserSubfolderFiles(Request $request, $userId, $folderId, $subfolderId)
+    {
+        abort_unless($this->isAdmin(), 403);
+        $folder = Folder::where('user_id', $userId)->findOrFail($folderId);
+        $subfolder = FolderSubfolder::where('folder_id', $folder->id)->findOrFail($subfolderId);
+        $request->merge(['sub_folder' => $subfolder->name]);
+
+        return $this->indexFolderFilesForUser($request, (int) $userId, (int) $folder->id);
+    }
+
+    private function indexFolderFilesForUser(Request $request, int $userId, int $folderId)
+    {
+        if (!$this->isAdmin()) {
+            abort_unless($userId === (int) $request->user()->id, 403);
+        }
+
+        $folder = Folder::where('user_id', $userId)->findOrFail($folderId);
+        $search = trim((string) $request->input('search', ''));
+        $subfolder = trim((string) $request->input('sub_folder', ''));
+        $files = FolderFile::where('user_id', $userId)
+            ->where('folder_id', $folder->id)
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($fileQuery) use ($search) {
+                    $fileQuery->where('name', 'like', "%{$search}%")
+                        ->orWhere('sub_folder', 'like', "%{$search}%")
+                        ->orWhere('type', 'like', "%{$search}%");
+                    if ($this->isAdmin()) {
+                        $fileQuery->orWhere('admin_note', 'like', "%{$search}%");
+                    }
+                });
+            })
+            ->when($subfolder !== '' && $subfolder !== 'all', fn ($query) => $query->where('sub_folder', $subfolder))
+            ->orderByDesc('created_at')
+            ->paginate(min(max($request->integer('per_page', 20), 1), 100))
+            ->withQueryString();
+
+        $disk = Storage::disk('public');
+        $subfolderIds = FolderSubfolder::where('folder_id', $folder->id)
+            ->pluck('id', 'name');
+        $data = $files->getCollection()->map(function (FolderFile $file) use ($disk, $subfolderIds) {
+            $mimeType = $file->file_path && $disk->exists($file->file_path)
+                ? ($disk->mimeType($file->file_path) ?: 'application/octet-stream')
+                : 'application/octet-stream';
+
+            return [
+                'id' => $file->id,
+                'folder_id' => $file->folder_id,
+                'user_id' => $file->user_id,
+                'name' => $file->name,
+                'sub_folder' => $file->sub_folder,
+                'subfolder_id' => $file->sub_folder !== null
+                    ? ($subfolderIds[$file->sub_folder] ?? null)
+                    : null,
+                'uploaded_by' => $file->uploaded_by,
+                'type' => $file->type,
+                'mime_type' => $mimeType,
+                'size' => $file->size,
+                'uploaded_at' => $file->uploaded_at,
+                'start_date' => $file->start_date,
+                'end_date' => $file->end_date,
+                'cancellation_date' => $file->cancellation_date,
+                'admin_note' => $this->isAdmin() ? $file->admin_note : null,
+                'view_url' => url("/api/v1/files/{$file->id}/view"),
+                'download_url' => url("/api/v1/files/{$file->id}/download"),
+                'can_preview' => in_array($mimeType, self::PREVIEWABLE_MIMES, true),
+                'can_print' => $mimeType === 'application/pdf',
+                'can_download' => true,
+            ];
+        })->values();
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $data,
+            'pagination' => [
+                'current_page' => $files->currentPage(),
+                'last_page' => $files->lastPage(),
+                'per_page' => $files->perPage(),
+                'total' => $files->total(),
+                'from' => $files->firstItem(),
+                'to' => $files->lastItem(),
+            ],
+        ]);
+    }
+
     /**
      * API: List subfolders belonging to a folder.
      */
     public function indexSubfolders(Request $request, $folderId)
     {
         $folder = Folder::findOrFail($folderId);
+        $this->authorizeFolder($folder);
         $search = trim((string) $request->input('search', ''));
         $subfolders = FolderSubfolder::where('folder_id', $folder->id)
             ->when($search !== '', fn ($query) => $query->where('name', 'like', "%{$search}%"))
@@ -190,6 +370,7 @@ class FolderController extends Controller
     public function storeSubfolder(Request $request, $folderId)
     {
         $folder = Folder::findOrFail($folderId);
+        $this->authorizeFolder($folder);
         $request->merge([
             'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
         ]);
@@ -231,6 +412,7 @@ class FolderController extends Controller
     public function updateSubfolder(Request $request, $id)
     {
         $subfolder = FolderSubfolder::findOrFail($id);
+        $this->authorizeFolder($subfolder->folder);
         $request->merge([
             'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
         ]);
@@ -278,6 +460,7 @@ class FolderController extends Controller
     public function deleteSubfolder($id)
     {
         $subfolder = FolderSubfolder::findOrFail($id);
+        $this->authorizeFolder($subfolder->folder);
         $fileCount = FolderFile::where('folder_id', $subfolder->folder_id)
             ->where('sub_folder', $subfolder->name)
             ->count();
@@ -302,6 +485,16 @@ class FolderController extends Controller
      */
     public function createFolder(Request $request)
     {
+        $authUser = auth()->user();
+        $isAdmin = $this->isAdmin();
+
+        // Default or sanitize user_id
+        if (!$isAdmin) {
+            $request->merge(['user_id' => $authUser->id]);
+        } elseif (!$request->filled('user_id')) {
+            $request->merge(['user_id' => $authUser->id]);
+        }
+
         $request->merge([
             'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
         ]);
@@ -347,6 +540,7 @@ class FolderController extends Controller
         ]);
 
         $folder = Folder::findOrFail($id);
+        $this->authorizeFolder($folder);
         $folder->update(['name' => trim($validated['name'])]);
 
         return response()->json([
@@ -366,6 +560,7 @@ class FolderController extends Controller
     public function deleteFolder($id)
     {
         $folder = Folder::findOrFail($id);
+        $this->authorizeFolder($folder);
         $userId = $folder->user_id;
         $deletedFileCount = $folder->files()->count();
 
@@ -392,6 +587,17 @@ class FolderController extends Controller
      */
     public function storeFile(Request $request)
     {
+        $authUser = auth()->user();
+        $isAdmin = $this->isAdmin();
+        if (!$isAdmin) {
+            $request->merge(['user_id' => $authUser->id]);
+        } elseif (!$request->filled('user_id') && $request->filled('folder_id')) {
+            $f = Folder::find($request->input('folder_id'));
+            if ($f) {
+                $request->merge(['user_id' => $f->user_id]);
+            }
+        }
+
         $request->merge([
             'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
             'sub_folder' => is_string($request->input('sub_folder')) ? trim($request->input('sub_folder')) : $request->input('sub_folder'),
@@ -416,6 +622,16 @@ class FolderController extends Controller
             'sub_folder.max'    => 'Subfolder name cannot exceed 30 characters.',
             'sub_folder.regex'  => 'Subfolder name cannot start with a number.',
         ]);
+        $folder = Folder::findOrFail($validated['folder_id']);
+        abort_unless(
+            (int) $folder->user_id === (int) $validated['user_id'],
+            422,
+            'The selected folder does not belong to this user.'
+        );
+        $this->authorizeFolder($folder);
+        if (!$this->isAdmin() && !empty($validated['admin_note'])) {
+            abort(403);
+        }
 
         $fileUrl = null;
         $filePath = null;
@@ -507,6 +723,17 @@ class FolderController extends Controller
     public function storeFiles(Request $request)
     {
         $subFolder = $request->input('sub_folder');
+        $authUser = auth()->user();
+        $isAdmin = $this->isAdmin();
+        if (!$isAdmin) {
+            $request->merge(['user_id' => $authUser->id]);
+        } elseif (!$request->filled('user_id') && $request->filled('folder_id')) {
+            $f = Folder::find($request->input('folder_id'));
+            if ($f) {
+                $request->merge(['user_id' => $f->user_id]);
+            }
+        }
+
         $names = $request->input('names');
         $request->merge([
             'sub_folder' => is_string($subFolder) ? trim($subFolder) : $subFolder,
@@ -538,6 +765,13 @@ class FolderController extends Controller
                 'status' => 'error',
                 'message' => 'The selected folder does not belong to this user.',
             ], 422);
+        }
+        $this->authorizeFolder($folder);
+        if (!$this->isAdmin() && !empty($validated['admin_note'])) {
+            abort(403);
+        }
+        if (!$this->isAdmin() && !empty($validated['admin_note'])) {
+            abort(403);
         }
 
         $uploads = $request->file('files');
@@ -718,6 +952,10 @@ class FolderController extends Controller
         ]);
 
         $file = FolderFile::findOrFail($id);
+        $this->authorizeFile($file);
+        if (!$this->isAdmin() && array_key_exists('admin_note', $validated)) {
+            abort(403);
+        }
         $file->update($validated);
 
         if ($file->user_id) {
@@ -740,11 +978,13 @@ class FolderController extends Controller
      */
     public function updateFileNote(Request $request, $id)
     {
+        abort_unless($this->isAdmin(), 403);
         $validated = $request->validate([
             'admin_note' => 'nullable|string',
         ]);
 
         $file = FolderFile::findOrFail($id);
+        $this->authorizeFile($file);
         $file->update(['admin_note' => $validated['admin_note'] ?? '']);
 
         if ($file->user_id) {
@@ -768,6 +1008,7 @@ class FolderController extends Controller
     public function deleteFile($id)
     {
         $file = FolderFile::findOrFail($id);
+        $this->authorizeFile($file);
         $userId = $file->user_id;
 
         $file->delete();
@@ -793,6 +1034,7 @@ class FolderController extends Controller
     public function viewFile($id)
     {
         $file = FolderFile::findOrFail($id);
+        $this->authorizeFile($file);
 
         $disk = Storage::disk('public');
         $targetPath = null;
@@ -811,27 +1053,12 @@ class FolderController extends Controller
 
         $fullPath = $disk->path($targetPath);
         $mimeType = $disk->mimeType($targetPath) ?: 'application/octet-stream';
-        $inlineMimeTypes = [
-            'application/pdf',
-            'image/jpeg',
-            'image/png',
-            'image/gif',
-            'image/webp',
-            'image/bmp',
-            'image/avif',
-            'video/mp4',
-            'video/webm',
-            'audio/mpeg',
-            'audio/ogg',
-            'audio/wav',
-            'text/plain',
-            'text/csv',
-        ];
-
-        if (!in_array($mimeType, $inlineMimeTypes, true)) {
+        if (!in_array($mimeType, self::PREVIEWABLE_MIMES, true)) {
             return response()->view('files.unsupported-preview', [
                 'file' => $file,
-                'downloadUrl' => route('files.download', $file->id),
+                'downloadUrl' => request()->is('api/*')
+                    ? url("/api/v1/files/{$file->id}/download")
+                    : route('files.download', $file->id),
             ]);
         }
 
@@ -848,6 +1075,7 @@ class FolderController extends Controller
     public function rawFile($id)
     {
         $file = FolderFile::findOrFail($id);
+        $this->authorizeFile($file);
 
         $disk = Storage::disk('public');
         $targetPath = null;
@@ -878,6 +1106,7 @@ class FolderController extends Controller
     public function downloadFile($id)
     {
         $file = FolderFile::findOrFail($id);
+        $this->authorizeFile($file);
 
         $disk = Storage::disk('public');
         $targetPath = null;

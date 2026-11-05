@@ -39,6 +39,8 @@ class InputValidationRulesTest extends TestCase
 
     public function test_user_api_rejects_first_and_last_names_starting_with_numbers(): void
     {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
         $this->postJson('/api/users', [
             'first_name' => '123',
             'last_name' => 'Morgan',
@@ -93,6 +95,8 @@ class InputValidationRulesTest extends TestCase
 
     public function test_user_api_rejects_future_dates_of_birth_on_create_and_update(): void
     {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
         $this->postJson('/api/users', [
         'first_name' => 'Taylor',
         'last_name' => 'Morgan',
@@ -136,7 +140,7 @@ class InputValidationRulesTest extends TestCase
         return $mail->user->is($user)
             && str_contains($mail->setupUrl, '/reset-password/')
             && str_contains($mail->setupUrl, 'email=new-user%40gmail.com')
-            && str_contains($html, 'logo.png')
+            && str_contains($html, 'data:image/png;base64,')
             && str_contains($html, '>Set up your password</a>')
             && str_contains($html, 'This link does not expire')
             && !str_contains($html, '60 minutes');
@@ -158,6 +162,7 @@ class InputValidationRulesTest extends TestCase
 
     public function test_user_api_ignores_password_input_on_update(): void
     {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
         $user = User::factory()->create([
             'first_name' => 'Taylor',
             'last_name' => 'Morgan',
@@ -194,6 +199,8 @@ class InputValidationRulesTest extends TestCase
 
     public function test_user_api_rejects_pincodes_outside_five_to_ten_alphanumeric_characters(): void
     {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
         $response = $this->postJson('/api/users', [
             'first_name' => 'Taylor',
             'last_name' => 'Morgan',
@@ -221,6 +228,7 @@ class InputValidationRulesTest extends TestCase
     public function test_folder_create_and_rename_enforce_a_thirty_character_limit_and_non_numeric_start(): void
     {
         $user = User::factory()->create();
+        $this->actingAs($user);
 
         $this->postJson('/api/folders', [
             'user_id' => $user->id,
@@ -246,6 +254,7 @@ class InputValidationRulesTest extends TestCase
     public function test_file_and_subfolder_names_are_validated_in_batch_uploads(): void
     {
         $user = User::factory()->create();
+        $this->actingAs($user);
         $folder = Folder::create(['user_id' => $user->id, 'name' => 'Documents']);
         $file = UploadedFile::fake()->create('document.pdf', 1, 'application/pdf');
 
@@ -278,6 +287,7 @@ class InputValidationRulesTest extends TestCase
     public function test_single_file_create_update_and_subfolder_reject_names_starting_with_a_number(): void
     {
         $user = User::factory()->create();
+        $this->actingAs($user);
         $folder = Folder::create(['user_id' => $user->id, 'name' => 'Documents']);
 
         $this->postJson('/api/files', [

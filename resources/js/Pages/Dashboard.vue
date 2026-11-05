@@ -9,7 +9,7 @@
                     <button
                         v-for="tf in timeframes"
                         :key="tf.id"
-                        @click="activeTimeframe = tf.id"
+                        @click="selectTimeframe(tf.id)"
                         :class="[
                             'px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer',
                             activeTimeframe === tf.id
@@ -21,14 +21,44 @@
                     </button>
                 </div>
 
+                <div class="flex flex-wrap items-end gap-3 mb-5">
+                    <label class="text-xs font-semibold text-[#0A3161]">
+                        From date
+                        <input
+                            v-model="fromDate"
+                            type="date"
+                            class="mt-1 block rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-[#0A3161] focus:border-[#0A3161] focus:outline-none focus:ring-2 focus:ring-[#0A3161]/20"
+                        >
+                    </label>
+                    <label class="text-xs font-semibold text-[#0A3161]">
+                        To date
+                        <input
+                            v-model="toDate"
+                            type="date"
+                            class="mt-1 block rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-[#0A3161] focus:border-[#0A3161] focus:outline-none focus:ring-2 focus:ring-[#0A3161]/20"
+                        >
+                    </label>
+                    <button
+                        type="button"
+                        @click="applyCustomDateRange"
+                        :disabled="isLoadingDashboard || !fromDate || !toDate"
+                        class="rounded-lg bg-[#0A3161] px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-[#06254A] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        {{ isLoadingDashboard ? 'Loading...' : 'Apply dates' }}
+                    </button>
+                    <p v-if="dateRangeError" class="text-sm font-semibold text-[#B31942]" role="alert">
+                        {{ dateRangeError }}
+                    </p>
+                </div>
+
                 <!-- Statistics KPI Grid (4 Columns to eliminate whitespace) -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <!-- 1. Total / New Users -->
                     <div class="stat-box p-4 bg-gray-50/80 hover:bg-white border border-gray-200/80 hover:border-[#0A3161]/30 rounded-xl transition-all shadow-2xs flex items-center justify-between">
                         <div>
-                            <div class="text-xs font-bold text-gray-500 uppercase tracking-wider">Total Users</div>
-                            <div class="text-2xl sm:text-3xl font-extrabold text-[#0A3161] mt-1">{{ totalUsersCount || (liveStats?.newUsers ?? currentStats.newUsers) }}</div>
-                            <div class="text-[11px] font-medium text-gray-500 mt-0.5">Active in system: <span class="font-bold text-[#0A3161]">{{ totalUsersCount || currentStats.newUsers }}</span></div>
+                            <div class="text-xs font-bold text-gray-500 uppercase tracking-wider">Users in period</div>
+                            <div class="text-2xl sm:text-3xl font-extrabold text-[#0A3161] mt-1">{{ currentStats.newUsers }}</div>
+                            <div class="text-[11px] font-medium text-gray-500 mt-0.5">All active users: <span class="font-bold text-[#0A3161]">{{ totalUsersCount }}</span></div>
                         </div>
                         <div class="w-11 h-11 rounded-xl bg-[#0A3161]/10 flex items-center justify-center text-[#0A3161] shrink-0">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -40,9 +70,9 @@
                     <!-- 2. Total File Uploaded -->
                     <div class="stat-box p-4 bg-gray-50/80 hover:bg-white border border-gray-200/80 hover:border-[#B31942]/30 rounded-xl transition-all shadow-2xs flex items-center justify-between">
                         <div>
-                            <div class="text-xs font-bold text-gray-500 uppercase tracking-wider">Total Files</div>
-                            <div class="text-2xl sm:text-3xl font-extrabold text-[#0A3161] mt-1">{{ totalFilesCount || (liveStats?.files ?? currentStats.files) }}</div>
-                            <div class="text-[11px] font-medium text-gray-500 mt-0.5">Total files in system: <span class="font-bold text-[#0A3161]">{{ totalFilesCount || (liveStats?.files ?? currentStats.files) }}</span></div>
+                            <div class="text-xs font-bold text-gray-500 uppercase tracking-wider">Files in period</div>
+                            <div class="text-2xl sm:text-3xl font-extrabold text-[#0A3161] mt-1">{{ currentStats.files }}</div>
+                            <div class="text-[11px] font-medium text-gray-500 mt-0.5">All files in system: <span class="font-bold text-[#0A3161]">{{ totalFilesCount }}</span></div>
                         </div>
                         <div class="w-11 h-11 rounded-xl bg-[#B31942]/10 flex items-center justify-center text-[#B31942] shrink-0">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -254,8 +284,8 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue';
-import { Link, router, usePage } from '@inertiajs/vue3';
+import { ref, computed, watch, onMounted } from 'vue';
+import { Link, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout.vue';
 
@@ -311,38 +341,76 @@ const timeframes = [
     { id: 'alltime', label: 'All Time' },
 ];
 const activeTimeframe = ref('7days');
+const fromDate = ref('');
+const toDate = ref('');
+const dateRangeError = ref('');
+const isLoadingDashboard = ref(false);
+const dashboardStats = ref({ ...(props.timeframeStats?.['7days'] || props.liveStats || {}) });
 
 const currentStats = computed(() => {
-    if (props.timeframeStats && props.timeframeStats[activeTimeframe.value]) {
-        return props.timeframeStats[activeTimeframe.value];
-    }
-    if (props.liveStats) {
-        return props.liveStats;
-    }
-    return {
-        newUsers: props.totalUsersCount || 0,
-        files: 0,
-        consultants: 0,
-        promoters: 0
-    };
+    return dashboardStats.value;
 });
+
+async function loadAdminDashboard(params = { period: activeTimeframe.value }) {
+    isLoadingDashboard.value = true;
+    try {
+        const response = await axios.get('/api/v1/admin/dashboard', { params });
+        if (response.data?.status === 'success') {
+            const data = response.data.data;
+            dashboardStats.value = data.stats;
+            recentUsersList.value = data.recent_users || [];
+            newUploads.value = (data.recent_uploads || []).map(upload => ({ ...upload }));
+        }
+    } catch (error) {
+        console.error('Failed to load dashboard statistics:', error);
+        dateRangeError.value = error.response?.data?.message || 'Unable to load dashboard data for this date range.';
+        layoutRef.value?.triggerToast(dateRangeError.value);
+    } finally {
+        isLoadingDashboard.value = false;
+    }
+}
+
+function selectTimeframe(period) {
+    activeTimeframe.value = period;
+    dateRangeError.value = '';
+    loadAdminDashboard({ period });
+}
+
+function applyCustomDateRange() {
+    dateRangeError.value = '';
+    if (!fromDate.value || !toDate.value) {
+        dateRangeError.value = 'Select both a start date and an end date.';
+        return;
+    }
+    if (fromDate.value > toDate.value) {
+        dateRangeError.value = 'The start date must be on or before the end date.';
+        return;
+    }
+    activeTimeframe.value = 'custom';
+    loadAdminDashboard({
+        period: 'custom',
+        from_date: fromDate.value,
+        to_date: toDate.value,
+    });
+}
 
 function refreshDatabase() {
     isRefreshing.value = true;
-    router.reload({
-        only: ['totalUsersCount', 'recentUsersList', 'recentUploads', 'liveStats', 'timeframeStats', 'recentTodos', 'userTodos', 'userTodosPagination'],
-        onFinish: () => {
-            isRefreshing.value = false;
-            layoutRef.value?.triggerToast('Database re-queried successfully!');
+    const params = activeTimeframe.value === 'custom'
+        ? { period: 'custom', from_date: fromDate.value, to_date: toDate.value }
+        : { period: activeTimeframe.value };
+    loadAdminDashboard(params).then(() => {
+        isRefreshing.value = false;
+        if (!dateRangeError.value) {
+            layoutRef.value?.triggerToast('Dashboard data refreshed successfully.');
         }
     });
 }
 
 const userSearchQuery = ref('');
 
-const recentUsers = computed(() => {
-    return Array.isArray(props.recentUsersList) ? props.recentUsersList : [];
-});
+const recentUsersList = ref(Array.isArray(props.recentUsersList) ? [...props.recentUsersList] : []);
+const recentUsers = computed(() => recentUsersList.value);
 
 const filteredRecentUsers = computed(() => {
     if (!userSearchQuery.value.trim()) return recentUsers.value;
@@ -363,6 +431,10 @@ watch(
     },
     { immediate: true }
 );
+
+onMounted(() => {
+    loadAdminDashboard({ period: activeTimeframe.value });
+});
 
 function toggleUploadDone(item) {
     item.done = !item.done;

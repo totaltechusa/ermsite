@@ -10,6 +10,16 @@ use Illuminate\Support\Facades\DB;
 
 class TodoController extends Controller
 {
+    private function isAdmin(): bool
+    {
+        return strtolower((string) auth()->user()?->role) === 'admin';
+    }
+
+    private function requireAdmin(): void
+    {
+        abort_unless($this->isAdmin(), 403);
+    }
+
     private function recordAssignmentChanges(Todo $todo, array $beforeIds, array $afterIds): void
     {
         $beforeIds = array_values(array_unique(array_map('intval', $beforeIds)));
@@ -115,10 +125,15 @@ class TodoController extends Controller
         $query = Todo::with(['user:id,name,email', 'users:id,name,email,role'])->orderBy('created_at', 'desc');
         $countQuery = Todo::query();
         $filterUserId = null;
+        if (!$this->isAdmin()) {
+            $filterUserId = (int) $request->user()->id;
+        }
 
         // Filter by user_id: matches if user is in pivot table 'users' OR legacy 'user_id'
-        if ($request->filled('user_id') && $request->input('user_id') !== 'all') {
+        if ($this->isAdmin() && $request->filled('user_id') && $request->input('user_id') !== 'all') {
             $filterUserId = (int) $request->input('user_id');
+        }
+        if ($filterUserId !== null) {
             $userFilter = function ($q) use ($filterUserId) {
                 $q->where('user_id', $filterUserId)
                   ->orWhereHas('users', function ($uq) use ($filterUserId) {
@@ -336,7 +351,11 @@ class TodoController extends Controller
         }
 
         $authUser = auth()->user();
-        $isAdmin = $authUser && strtolower($authUser->role ?? 'user') === 'admin';
+        $isAdmin = $this->isAdmin();
+        if (!$isAdmin) {
+            // For regular users, automatically assign to themselves
+            $userIds = [(int) $authUser->id];
+        }
 
         // When admin creates a task, validate that at least one user is assigned
         if ($isAdmin && empty($userIds)) {
@@ -426,6 +445,15 @@ class TodoController extends Controller
     public function update(Request $request, $id)
     {
         $todo = Todo::findOrFail($id);
+        $authUser = auth()->user();
+        $isAdmin = $this->isAdmin();
+
+        if (!$isAdmin) {
+            $userId = (int) $authUser->id;
+            $isAssigned = $todo->users()->whereKey($userId)->exists()
+                || (int) $todo->user_id === $userId;
+            abort_unless($isAssigned, 403);
+        }
         $previousUserIds = $todo->users()->pluck('users.id')->all();
 
         $validated = $request->validate([
@@ -443,18 +471,53 @@ class TodoController extends Controller
         if (array_key_exists('due_date', $validated)) {
             $todo->due_date = $validated['due_date'];
         }
+
+        // Status / Completion update
+        $statusUpdated = false;
+        $newStatus = null;
+        $isCompleted = false;
+
         if (isset($validated['status'])) {
-            $todo->status = $validated['status'];
-            $todo->completed = ($validated['status'] === 'completed');
+            $newStatus = $validated['status'];
+            $isCompleted = ($newStatus === 'completed');
+            $statusUpdated = true;
         } elseif (isset($validated['completed'])) {
-            $todo->completed = (bool) $validated['completed'];
-            $todo->status = $todo->completed ? 'completed' : 'pending';
+            $isCompleted = (bool) $validated['completed'];
+            $newStatus = $isCompleted ? 'completed' : 'pending';
+            $statusUpdated = true;
         }
-        if (isset($validated['user_ids'])) {
+
+        if ($statusUpdated) {
+            if (!$isAdmin) {
+                // Update pivot status for this user
+                $userId = (int) $authUser->id;
+                $previousPivot = DB::table('todo_user')->where('todo_id', $todo->id)->where('user_id', $userId)->first();
+                $prevStatus = $previousPivot ? strtolower($previousPivot->status ?: ($previousPivot->completed ? 'completed' : 'pending')) : null;
+
+                DB::table('todo_user')->updateOrInsert(
+                    ['todo_id' => $todo->id, 'user_id' => $userId],
+                    ['status' => $newStatus, 'completed' => $isCompleted, 'updated_at' => now()]
+                );
+                $this->recordStatusChange($todo, $userId, $prevStatus ?? 'pending', $newStatus);
+                $this->refreshAggregateStatus($todo);
+            } else {
+                $todo->status = $newStatus;
+                $todo->completed = $isCompleted;
+                DB::table('todo_user')->where('todo_id', $todo->id)->update([
+                    'status' => $newStatus,
+                    'completed' => $isCompleted,
+                    'updated_at' => now(),
+                ]);
+            }
+        }
+
+        // Assignees can only be changed by admin
+        if ($isAdmin && isset($validated['user_ids'])) {
             $todo->users()->sync($validated['user_ids']);
             $todo->user_id = !empty($validated['user_ids']) ? $validated['user_ids'][0] : null;
             $this->recordAssignmentChanges($todo, $previousUserIds, $validated['user_ids']);
         }
+
         $todo->save();
 
         $todo->load(['user:id,name,email', 'users:id,name,email,role']);
@@ -491,6 +554,7 @@ class TodoController extends Controller
      */
     public function assignUsers(Request $request, $id)
     {
+        $this->requireAdmin();
         $todo = Todo::findOrFail($id);
         $validated = $request->validate([
             'user_ids'   => 'present|array',
@@ -561,6 +625,7 @@ class TodoController extends Controller
      */
     public function setUserAssignment(Request $request, $id, $userId)
     {
+        $this->requireAdmin();
         $validated = $request->validate([
             'assigned' => 'required|boolean',
         ]);
@@ -657,6 +722,7 @@ class TodoController extends Controller
      */
     public function bulkAssign(Request $request)
     {
+        $this->requireAdmin();
         $validated = $request->validate([
             'todo_ids'   => 'required|array|min:1',
             'todo_ids.*' => 'exists:todos,id',
@@ -717,9 +783,12 @@ class TodoController extends Controller
         $isCompleted = ($newStatus === 'completed');
 
         $authUser = auth()->user();
-        $isAdmin = $authUser && strtolower($authUser->role ?? 'user') === 'admin';
+        $isAdmin = $this->isAdmin();
 
         $targetUserId = $request->input('user_id');
+        if (!$isAdmin && $targetUserId && (int) $targetUserId !== (int) $authUser->id) {
+            abort(403);
+        }
         // Non-admin clients in user dashboard automatically target their own account
         if (!$targetUserId && !$isAdmin && $authUser) {
             $targetUserId = $authUser->id;
@@ -835,7 +904,7 @@ class TodoController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Unauthenticated'], 401);
         }
 
-        $isAdmin = strtolower($authUser->role ?? 'user') === 'admin';
+        $isAdmin = $this->isAdmin();
         $todo = Todo::with('users:id')->findOrFail($id);
         if ($isAdmin) {
             $validated = $request->validate([
@@ -848,7 +917,8 @@ class TodoController extends Controller
                 return response()->json(['status' => 'error', 'message' => 'History is available only for tasks assigned to the selected user.'], 403);
             }
         } else {
-            $isAssigned = $todo->users->contains('id', $authUser->id);
+            $isAssigned = $todo->users->contains('id', $authUser->id)
+                || (int) $todo->user_id === (int) $authUser->id;
         }
         $wasAffected = TodoHistory::where('todo_id', $todo->id)
             ->where('affected_user_id', $authUser->id)
@@ -984,7 +1054,7 @@ class TodoController extends Controller
         $todo = Todo::with('users')->findOrFail($id);
 
         $authUser = auth()->user();
-        $isAdmin = $authUser && strtolower($authUser->role ?? 'user') === 'admin';
+        $isAdmin = $this->isAdmin();
 
         $targetUserId = null;
         if ($request->filled('user_id')) {
@@ -992,9 +1062,16 @@ class TodoController extends Controller
         } elseif (!$isAdmin && $authUser) {
             $targetUserId = (int) $authUser->id;
         }
+        if (!$isAdmin && $targetUserId !== (int) $authUser->id) {
+            abort(403);
+        }
 
         if ($targetUserId) {
             $detachedUser = $todo->users->firstWhere('id', $targetUserId);
+            $isAssigned = $detachedUser || (int) $todo->user_id === $targetUserId;
+            if (!$isAdmin && !$isAssigned) {
+                abort(403);
+            }
             if ($detachedUser) {
                 $this->recordAssignmentChanges($todo, [$targetUserId], []);
             }

@@ -17,7 +17,7 @@
 <body>
     <div class="card">
         <div style="text-align:center;margin-bottom:24px;">
-            <img src="{{ asset('logo.png') }}" alt="Employee Relationship Management" width="220" style="display:inline-block;width:220px;max-width:100%;height:auto;">
+            <img src="{{ $message->embed(public_path('logo.png')) }}" alt="Employee Relationship Management" width="220" style="display:inline-block;width:220px;max-width:100%;height:auto;">
         </div>
         <h1>Reset Your Password</h1>
         <p>Hello {{ $user->name }},</p>

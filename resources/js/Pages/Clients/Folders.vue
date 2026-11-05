@@ -391,14 +391,15 @@
                                                             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="m22 7-8.97 5.7a1.94 1.94 0 01-2.06 0L2 7"/></svg>
                                                             <span>Share via Email</span>
                                                         </button>
-                                                        <!-- Print / View — all file types -->
+                                                        <template v-if="isPdfFile(file)">
                                                         <div class="border-t border-gray-100 my-1"></div>
                                                         <button type="button" @click.stop="printFile(file)" class="w-full flex items-center space-x-2.5 px-3 py-2 text-xs font-semibold text-[#B31942] hover:bg-[#FDF0F3] transition-colors">
                                                             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                                                             </svg>
-                                                            <span>{{ ['mp4','webm','ogg','mov','mkv','avi','3gp'].includes((file.name||'').split('.').pop()?.toLowerCase()) || (file.type||'').toLowerCase() === 'video' ? 'Open Video' : 'Print / View' }}</span>
+                                                            <span>Print PDF</span>
                                                         </button>
+                                                        </template>
                                                     </div>
                                                 </div>
                                             </div>
@@ -693,14 +694,15 @@
                                                         <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="m22 7-8.97 5.7a1.94 1.94 0 01-2.06 0L2 7"/></svg>
                                                         <span>Share via Email</span>
                                                     </button>
-                                                    <!-- Print / View — all file types -->
+                                                    <template v-if="isPdfFile(file)">
                                                     <div class="border-t border-gray-100 my-1"></div>
                                                     <button type="button" @click.stop="printFile(file)" class="w-full flex items-center space-x-2.5 px-3 py-2 text-xs font-semibold text-[#B31942] hover:bg-[#FDF0F3] transition-colors">
                                                         <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                                                         </svg>
-                                                        <span>{{ ['mp4','webm','ogg','mov','mkv','avi','3gp'].includes((file.name||'').split('.').pop()?.toLowerCase()) || (file.type||'').toLowerCase() === 'video' ? 'Open Video' : 'Print / View' }}</span>
+                                                        <span>Print PDF</span>
                                                     </button>
+                                                    </template>
                                                 </div>
                                             </div>
 
@@ -1364,14 +1366,14 @@
                     </div>
 
                     <!-- Notify User Toggle -->
-                    <label class="flex items-center space-x-2 text-xs text-gray-700 cursor-pointer">
+                    <!-- <label class="flex items-center space-x-2 text-xs text-gray-700 cursor-pointer">
                         <input
                             type="checkbox"
                             v-model="notifyUserWithNote"
                             class="w-4 h-4 text-[#0A3161] rounded-sm focus:ring-[#0A3161]"
                         >
                         <span>Send notification alert to user</span>
-                    </label>
+                    </label> -->
 
                     <!-- Buttons: Cancel & Save (Image 4 style, Positive => Blue) -->
                     <div class="grid grid-cols-2 gap-3 pt-2">
@@ -1890,6 +1892,17 @@ const folderFilesMap = ref(props.initialFilesMap && Object.keys(props.initialFil
 );
 const isLoadingFiles = ref(false);
 
+function filesMapByFolderId(folderList, filesMap) {
+    if (Array.isArray(filesMap)) {
+        return folderList.reduce((mappedFiles, folder, index) => {
+            mappedFiles[folder.id] = Array.isArray(filesMap[index]) ? filesMap[index] : [];
+            return mappedFiles;
+        }, {});
+    }
+
+    return filesMap && typeof filesMap === 'object' ? { ...filesMap } : {};
+}
+
 async function loadFoldersAndFilesFromDb({ folderPage = 1, folderId = null, filePage = 1 } = {}) {
     if (!currentUser.value?.id) return;
     isLoadingFiles.value = true;
@@ -1906,7 +1919,10 @@ async function loadFoldersAndFilesFromDb({ folderPage = 1, folderId = null, file
             params.sub_folder = activeSubFolderFilter.value;
             params.search = fileSearchQuery.value.trim();
         }
-        const res = await axios.get(`/api/v1/users/${currentUser.value.id}/folders-files`, { params });
+        const foldersEndpoint = props.isUserView
+            ? '/api/v1/me/folders-files'
+            : `/api/v1/admin/users/${currentUser.value.id}/folders-files`;
+        const res = await axios.get(foldersEndpoint, { params });
         if (res.data?.status === 'success') {
             if (Array.isArray(res.data.folders)) {
                 folders.value = res.data.folders;
@@ -1914,7 +1930,18 @@ async function loadFoldersAndFilesFromDb({ folderPage = 1, folderId = null, file
                 foldersCurrentPage.value = res.data.foldersPagination.current_page;
             }
             if (res.data.filesMap) {
-                folderFilesMap.value = { ...folderFilesMap.value, ...res.data.filesMap };
+                const mappedFiles = filesMapByFolderId(
+                    Array.isArray(res.data.folders) ? res.data.folders : folders.value,
+                    res.data.filesMap
+                );
+                if (folderId) {
+                    folderFilesMap.value = {
+                        ...folderFilesMap.value,
+                        [folderId]: mappedFiles[folderId] || [],
+                    };
+                } else {
+                    folderFilesMap.value = { ...folderFilesMap.value, ...mappedFiles };
+                }
             }
             if (folderId && res.data.filesPagination) {
                 filesPagination.value = res.data.filesPagination;
@@ -3048,68 +3075,28 @@ async function downloadFile(file) {
     layoutRef.value?.triggerToast('Download not available for this file.');
 }
 
-// ── PRINT / VIEW (all file types) ────────────────────────────────────
+function isPdfFile(file) {
+    const extension = (file?.name || '').split('.').pop()?.toLowerCase();
+    return (file?.type || '').toLowerCase() === 'pdf' || extension === 'pdf';
+}
+
+// ── PRINT PDF ─────────────────────────────────────────────────────────
 async function printFile(file) {
     activeShareMenuId.value = null;
-    if (!file) return;
+    if (!isPdfFile(file)) return;
 
-    const ext = (file.name || '').split('.').pop()?.toLowerCase() || '';
-    const type = (file.type || '').toLowerCase();
-
-    const isImage = type === 'photo' || type === 'image' ||
-        ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'tiff', 'heic'].includes(ext);
-    const isVideo = type === 'video' ||
-        ['mp4', 'webm', 'ogg', 'mov', 'mkv', 'avi', '3gp'].includes(ext);
-    const isPdf   = type === 'pdf' || ext === 'pdf';
-
-    // Resolve view URL
     const viewUrl = (file.id && !file.rawFile) ? `/files/${file.id}/view` : (file.url || null);
-
-    if (!viewUrl && !file.rawFile) {
-        layoutRef.value?.triggerToast('Cannot open this file.');
+    if (!viewUrl) {
+        layoutRef.value?.triggerToast('Cannot open this PDF.');
         return;
     }
 
-    // ── VIDEO: open a clean viewer popup ─────────────────────────────
-    if (isVideo) {
-        const html = `<!DOCTYPE html><html><head>
-<title>${(file.name || 'Video').replace(/</g,'&lt;')}</title>
-<style>*{margin:0;padding:0;box-sizing:border-box;}
-body{background:#000;display:flex;align-items:center;justify-content:center;min-height:100vh;}
-video{max-width:100%;max-height:100vh;outline:none;}</style></head>
-<body><video src="${viewUrl}" controls autoplay></video></body></html>`;
-        const blob = new Blob([html], { type: 'text/html' });
-        window.open(URL.createObjectURL(blob), '_blank');
-        return;
+    const printWin = window.open(viewUrl, '_blank');
+    if (printWin) {
+        printWin.addEventListener('load', () => {
+            try { printWin.focus(); printWin.print(); } catch (e) { /* cross-origin — user can print from tab */ }
+        });
     }
-
-    // ── IMAGE: open in print-ready window and trigger print ──────────
-    if (isImage) {
-        const html = `<!DOCTYPE html><html><head>
-<title>${(file.name || 'Image').replace(/</g,'&lt;')}</title>
-<style>*{margin:0;padding:0;box-sizing:border-box;}
-body{background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;}
-img{max-width:100%;max-height:100vh;object-fit:contain;}
-@media print{body{margin:0;}img{max-width:100%;page-break-inside:avoid;}}</style></head>
-<body><img src="${viewUrl}" onload="setTimeout(()=>{window.focus();window.print();},300)"></body></html>`;
-        const blob = new Blob([html], { type: 'text/html' });
-        window.open(URL.createObjectURL(blob), '_blank');
-        return;
-    }
-
-    // ── PDF: open inline and trigger browser print dialog ────────────
-    if (isPdf) {
-        const printWin = window.open(viewUrl, '_blank');
-        if (printWin) {
-            printWin.addEventListener('load', () => {
-                try { printWin.focus(); printWin.print(); } catch (e) { /* cross-origin — user can print from tab */ }
-            });
-        }
-        return;
-    }
-
-    // ── ALL OTHER FILES (Word, Excel, CSV, etc.): open in new tab ────
-    window.open(viewUrl, '_blank');
 }
 
 function copyFileLink(file) {
@@ -3402,14 +3389,14 @@ async function deleteTask(task, index) {
     height: 6px;
 }
 .custom-scrollbar::-webkit-scrollbar-track {
-    background: rgba(10, 49, 97, 0.05);
+    background: rgba(179, 25, 66, 0.1);
     border-radius: 9999px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: rgba(10, 49, 97, 0.25);
+    background: rgba(179, 25, 66, 0.6);
     border-radius: 9999px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: rgba(10, 49, 97, 0.5);
+    background: rgba(179, 25, 66, 0.9);
 }
 </style>

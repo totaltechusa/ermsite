@@ -18,9 +18,17 @@ Route::prefix('v1')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/auth/me', [ApiAuthController::class, 'me']);
         Route::post('/auth/logout', [ApiAuthController::class, 'logout']);
+        Route::get('/dashboard', [UserController::class, 'dashboardApi']);
 
         Route::match(['patch', 'post', 'put'], '/profile', [UserController::class, 'updateProfile']);
         Route::match(['patch', 'post', 'put'], '/profile/password', [UserController::class, 'changePassword']);
+        Route::post('/account/deactivate', [UserController::class, 'deactivateAccount']);
+
+        Route::middleware(\App\Http\Middleware\EnsureUserIsAdmin::class)->get('/admin/dashboard', [UserController::class, 'adminDashboardApi']);
+        Route::get('/admin/users/{userId}/folders-files', [FolderController::class, 'getAdminUserFoldersAndFiles']);
+        Route::get('/admin/users/{userId}/folders/{folderId}/subfolders', [FolderController::class, 'indexAdminUserSubfolders']);
+        Route::get('/admin/users/{userId}/folders/{folderId}/files', [FolderController::class, 'indexAdminUserFolderFiles']);
+        Route::get('/admin/users/{userId}/folders/{folderId}/subfolders/{subfolderId}/files', [FolderController::class, 'indexAdminUserSubfolderFiles']);
 
         Route::get('/users', [UserController::class, 'apiIndex']);
         Route::post('/users', [UserController::class, 'apiStore']);
@@ -31,6 +39,20 @@ Route::prefix('v1')->group(function () {
         Route::match(['patch', 'post', 'put'], '/users/{id}/status', [UserController::class, 'apiToggleStatus']);
         Route::match(['patch', 'post', 'put'], '/users/{id}/toggle-verify', [UserController::class, 'apiToggleVerify']);
 
+        Route::get('/clients', [UserController::class, 'apiIndex']);
+        Route::post('/clients', [UserController::class, 'apiStore']);
+        Route::get('/clients/{id}', [UserController::class, 'apiShow']);
+        Route::put('/clients/{id}', [UserController::class, 'apiUpdate']);
+        Route::delete('/clients/{id}', [UserController::class, 'apiDestroy']);
+        Route::match(['patch', 'post', 'put'], '/clients/{id}/toggle-status', [UserController::class, 'apiToggleStatus']);
+        Route::match(['patch', 'post', 'put'], '/clients/{id}/status', [UserController::class, 'apiToggleStatus']);
+        Route::match(['patch', 'post', 'put'], '/clients/{id}/toggle-verify', [UserController::class, 'apiToggleVerify']);
+
+        Route::get('/me/folders-files', [FolderController::class, 'getMyFoldersAndFiles']);
+        Route::get('/me/folders/{folderId}/subfolders', [FolderController::class, 'indexMySubfolders']);
+        Route::get('/me/folders/{folderId}/files', [FolderController::class, 'indexMyFolderFiles']);
+        Route::get('/me/folders/{folderId}/subfolders/{subfolderId}/files', [FolderController::class, 'indexMySubfolderFiles']);
+
         Route::get('/users/{userId}/folders-files', [FolderController::class, 'getUserFoldersAndFiles']);
         Route::get('/folders/{folderId}/subfolders', [FolderController::class, 'indexSubfolders']);
         Route::post('/folders/{folderId}/subfolders', [FolderController::class, 'storeSubfolder']);
@@ -40,9 +62,10 @@ Route::prefix('v1')->group(function () {
         Route::put('/folders/{id}', [FolderController::class, 'updateFolder']);
         Route::delete('/folders/{id}', [FolderController::class, 'deleteFolder']);
 
-        Route::post('/files', [FolderController::class, 'storeFile']);
+        // Route::post('/files', [FolderController::class, 'storeFile']);
         Route::post('/files/batch', [FolderController::class, 'storeFiles']);
         Route::get('/files/{id}/view', [FolderController::class, 'viewFile']);
+        Route::get('/files/{id}/download', [FolderController::class, 'downloadFile']);
         Route::put('/files/{id}', [FolderController::class, 'updateFile']);
         Route::patch('/files/{id}/note', [FolderController::class, 'updateFileNote']);
         Route::delete('/files/{id}', [FolderController::class, 'deleteFile']);
@@ -59,13 +82,5 @@ Route::prefix('v1')->group(function () {
         Route::match(['patch', 'post', 'put'], '/todos/{id}/assign', [TodoController::class, 'assignUsers']);
         Route::delete('/todos/{id}', [TodoController::class, 'destroy']);
 
-        Route::get('/clients', [UserController::class, 'apiIndex']);
-        Route::post('/clients', [UserController::class, 'apiStore']);
-        Route::get('/clients/{id}', [UserController::class, 'apiShow']);
-        Route::put('/clients/{id}', [UserController::class, 'apiUpdate']);
-        Route::delete('/clients/{id}', [UserController::class, 'apiDestroy']);
-        Route::match(['patch', 'post', 'put'], '/clients/{id}/toggle-status', [UserController::class, 'apiToggleStatus']);
-        Route::match(['patch', 'post', 'put'], '/clients/{id}/status', [UserController::class, 'apiToggleStatus']);
-        Route::match(['patch', 'post', 'put'], '/clients/{id}/toggle-verify', [UserController::class, 'apiToggleVerify']);
     });
 });

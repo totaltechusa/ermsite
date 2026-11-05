@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -27,6 +28,8 @@ class EmailDomainValidationTest extends TestCase
 
     public function test_user_api_rejects_reserved_or_nonexistent_email_domains(): void
     {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
         foreach (['person@example.org', 'person@no-such-domain-4703.invalid'] as $email) {
             $this->postJson('/api/users', [
                 'first_name' => 'Taylor',
@@ -36,7 +39,7 @@ class EmailDomainValidationTest extends TestCase
                 ->assertJsonValidationErrors('email');
         }
 
-        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('users', 1);
     }
 
     public function test_live_domain_check_rejects_example_and_disposable_domains(): void

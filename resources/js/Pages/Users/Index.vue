@@ -907,8 +907,10 @@ async function loadFolderSummary(userId) {
             const folders = res.data.folders || [];
             const filesMap = res.data.filesMap || {};
             // Build per-folder subfolder list
-            userFolderSummary.value = folders.map(folder => {
-                const folderFiles = filesMap[folder.id] || [];
+            userFolderSummary.value = folders.map((folder, index) => {
+                const folderFiles = Array.isArray(filesMap)
+                    ? (filesMap[index] || [])
+                    : (filesMap[folder.id] || filesMap[String(folder.id)] || []);
                 const subFolders = [...new Set(
                     folderFiles
                         .map(f => f.subFolder || f.sub_folder)

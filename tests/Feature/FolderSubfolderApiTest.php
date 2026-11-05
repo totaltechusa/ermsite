@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Folder;
 use App\Models\FolderFile;
+use App\Models\FolderSubfolder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -13,6 +14,61 @@ use Tests\TestCase;
 class FolderSubfolderApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_folder_and_subfolder_file_apis_only_return_files_in_the_requested_scope(): void
+    {
+        $user = User::factory()->create(['role' => 'user']);
+        $otherUser = User::factory()->create(['role' => 'user']);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $folder = Folder::create(['user_id' => $user->id, 'name' => 'Documents']);
+        $otherFolder = Folder::create(['user_id' => $otherUser->id, 'name' => 'Private']);
+        $subfolder = FolderSubfolder::create(['folder_id' => $folder->id, 'name' => 'Policies']);
+        $otherSubfolder = FolderSubfolder::create(['folder_id' => $otherFolder->id, 'name' => 'Private policies']);
+        $requestedFile = FolderFile::create([
+            'folder_id' => $folder->id,
+            'user_id' => $user->id,
+            'name' => 'policy.pdf',
+            'sub_folder' => 'Policies',
+        ]);
+        FolderFile::create([
+            'folder_id' => $folder->id,
+            'user_id' => $user->id,
+            'name' => 'other.pdf',
+            'sub_folder' => 'Other',
+        ]);
+        FolderFile::create([
+            'folder_id' => $otherFolder->id,
+            'user_id' => $otherUser->id,
+            'name' => 'private.pdf',
+            'sub_folder' => 'Private policies',
+        ]);
+
+        $folderFilesResponse = $this->actingAs($user)
+            ->getJson("/api/v1/me/folders/{$folder->id}/files")
+            ->assertOk()
+            ->assertJsonPath('pagination.total', 2);
+        $folderFilesResponse->assertJsonFragment([
+            'id' => $requestedFile->id,
+            'subfolder_id' => $subfolder->id,
+        ]);
+        $this->actingAs($user)
+            ->getJson("/api/v1/me/folders/{$folder->id}/subfolders/{$subfolder->id}/files")
+            ->assertOk()
+            ->assertJsonPath('pagination.total', 1)
+            ->assertJsonPath('data.0.id', $requestedFile->id);
+        $this->actingAs($user)
+            ->getJson("/api/v1/me/folders/{$folder->id}/subfolders/{$otherSubfolder->id}/files")
+            ->assertNotFound();
+
+        $this->actingAs($admin)
+            ->getJson("/api/v1/admin/users/{$user->id}/folders/{$folder->id}/subfolders/{$subfolder->id}/files")
+            ->assertOk()
+            ->assertJsonPath('pagination.total', 1)
+            ->assertJsonPath('data.0.subfolder_id', $subfolder->id);
+        $this->actingAs($user)
+            ->getJson("/api/v1/admin/users/{$otherUser->id}/folders/{$otherFolder->id}/subfolders/{$otherSubfolder->id}/files")
+            ->assertForbidden();
+    }
 
     public function test_subfolder_api_creates_lists_renames_and_deletes_subfolders(): void
     {
@@ -78,7 +134,7 @@ class FolderSubfolderApiTest extends TestCase
             'file_path' => 'uploads/sample.pdf',
         ]);
 
-        $response = $this->get("/files/{$pdf->id}/view")
+        $response = $this->actingAs($user)->get("/files/{$pdf->id}/view")
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf');
         $this->assertSame(
@@ -94,10 +150,14 @@ class FolderSubfolderApiTest extends TestCase
             'file_path' => 'uploads/sample.docx',
         ]);
 
-        $this->get("/files/{$docx->id}/view")
+        $this->actingAs($user)->get("/files/{$docx->id}/view")
             ->assertOk()
             ->assertSee('Preview unavailable')
             ->assertSee("/files/{$docx->id}/download");
+
+        $this->actingAs($user)->get("/api/v1/files/{$docx->id}/view")
+            ->assertOk()
+            ->assertSee("/api/v1/files/{$docx->id}/download");
     }
 
     public function test_batch_file_upload_registers_its_subfolder(): void

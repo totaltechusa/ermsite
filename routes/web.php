@@ -87,19 +87,22 @@ Route::middleware('auth')->group(function () {
 // -------------------------------------------------------------
 // User & Folder CRUD REST APIs (Repository Pattern)
 // -------------------------------------------------------------
-Route::prefix('api')->group(function () {
+Route::match(['get', 'post'], '/api/verify-email-domain', [AuthController::class, 'verifyEmailDomain']);
+
+Route::middleware('auth')->prefix('api')->group(function () {
     Route::match(['patch', 'post', 'put'], '/profile', [UserController::class, 'updateProfile']);
     Route::match(['patch', 'post', 'put'], '/profile/password', [UserController::class, 'changePassword']);
-    Route::get('/users', [UserController::class, 'apiIndex']);
-    Route::post('/users', [UserController::class, 'apiStore']);
-    Route::get('/users/{id}', [UserController::class, 'apiShow']);
-    Route::put('/users/{id}', [UserController::class, 'apiUpdate']);
-    Route::delete('/users/{id}', [UserController::class, 'apiDestroy']);
-    Route::match(['patch', 'post', 'put'], '/users/{id}/toggle-status', [UserController::class, 'apiToggleStatus']);
-    Route::match(['patch', 'post', 'put'], '/users/{id}/status', [UserController::class, 'apiToggleStatus']);
-    Route::match(['patch', 'post', 'put'], '/users/{id}/toggle-verify', [UserController::class, 'apiToggleVerify']);
 
-    Route::match(['get', 'post'], '/verify-email-domain', [AuthController::class, 'verifyEmailDomain']);
+    Route::middleware(\App\Http\Middleware\EnsureUserIsAdmin::class)->group(function () {
+        Route::get('/users', [UserController::class, 'apiIndex']);
+        Route::post('/users', [UserController::class, 'apiStore']);
+        Route::get('/users/{id}', [UserController::class, 'apiShow']);
+        Route::put('/users/{id}', [UserController::class, 'apiUpdate']);
+        Route::delete('/users/{id}', [UserController::class, 'apiDestroy']);
+        Route::match(['patch', 'post', 'put'], '/users/{id}/toggle-status', [UserController::class, 'apiToggleStatus']);
+        Route::match(['patch', 'post', 'put'], '/users/{id}/status', [UserController::class, 'apiToggleStatus']);
+        Route::match(['patch', 'post', 'put'], '/users/{id}/toggle-verify', [UserController::class, 'apiToggleVerify']);
+    });
 
     Route::get('/users/{userId}/folders-files', [FolderController::class, 'getUserFoldersAndFiles']);
     Route::get('/folders/{folderId}/subfolders', [FolderController::class, 'indexSubfolders']);
@@ -128,20 +131,24 @@ Route::prefix('api')->group(function () {
     Route::match(['patch', 'post', 'put'], '/todos/{id}/assign', [TodoController::class, 'assignUsers']);
     Route::delete('/todos/{id}', [TodoController::class, 'destroy']);
 
-    Route::get('/clients', [UserController::class, 'apiIndex']);
-    Route::post('/clients', [UserController::class, 'apiStore']);
-    Route::get('/clients/{id}', [UserController::class, 'apiShow']);
-    Route::put('/clients/{id}', [UserController::class, 'apiUpdate']);
-    Route::delete('/clients/{id}', [UserController::class, 'apiDestroy']);
-    Route::match(['patch', 'post', 'put'], '/clients/{id}/toggle-status', [UserController::class, 'apiToggleStatus']);
-    Route::match(['patch', 'post', 'put'], '/clients/{id}/status', [UserController::class, 'apiToggleStatus']);
-    Route::match(['patch', 'post', 'put'], '/clients/{id}/toggle-verify', [UserController::class, 'apiToggleVerify']);
+    Route::middleware(\App\Http\Middleware\EnsureUserIsAdmin::class)->group(function () {
+        Route::get('/clients', [UserController::class, 'apiIndex']);
+        Route::post('/clients', [UserController::class, 'apiStore']);
+        Route::get('/clients/{id}', [UserController::class, 'apiShow']);
+        Route::put('/clients/{id}', [UserController::class, 'apiUpdate']);
+        Route::delete('/clients/{id}', [UserController::class, 'apiDestroy']);
+        Route::match(['patch', 'post', 'put'], '/clients/{id}/toggle-status', [UserController::class, 'apiToggleStatus']);
+        Route::match(['patch', 'post', 'put'], '/clients/{id}/status', [UserController::class, 'apiToggleStatus']);
+        Route::match(['patch', 'post', 'put'], '/clients/{id}/toggle-verify', [UserController::class, 'apiToggleVerify']);
+    });
 });
 
 // Dedicated direct file view route (In-browser viewer in new tab, NO downloads)
-Route::get('/files/{id}/view', [FolderController::class, 'viewFile'])->name('files.view');
-Route::get('/files/{id}/raw', [FolderController::class, 'rawFile'])->name('files.raw');
-Route::get('/files/{id}/download', [FolderController::class, 'downloadFile'])->name('files.download');
+Route::middleware('auth')->group(function () {
+    Route::get('/files/{id}/view', [FolderController::class, 'viewFile'])->name('files.view');
+    Route::get('/files/{id}/raw', [FolderController::class, 'rawFile'])->name('files.raw');
+    Route::get('/files/{id}/download', [FolderController::class, 'downloadFile'])->name('files.download');
+});
 
 // Direct /storage fallback route (Serve file directly as it is)
 Route::get('/storage/{path}', function ($path) {

@@ -30,7 +30,7 @@ class BatchFileUploadTest extends TestCase
             $names[] = "intro-{$index}.mp4";
         }
 
-        $response = $this->post('/api/files/batch', [
+        $response = $this->actingAs($user)->post('/api/files/batch', [
             'folder_id' => $folder->id,
             'user_id' => $user->id,
             'file_count' => count($files),
@@ -55,7 +55,7 @@ class BatchFileUploadTest extends TestCase
             range(1, 11),
         );
 
-        $response = $this->postJson('/api/files/batch', [
+        $response = $this->actingAs($user)->postJson('/api/files/batch', [
             'folder_id' => $folder->id,
             'user_id' => $user->id,
             'file_count' => count($images),
@@ -73,7 +73,7 @@ class BatchFileUploadTest extends TestCase
         $user = User::factory()->create();
         $folder = Folder::create(['user_id' => $user->id, 'name' => 'Documents']);
 
-        $response = $this->postJson('/api/files/batch', [
+        $response = $this->actingAs($user)->postJson('/api/files/batch', [
             'folder_id' => $folder->id,
             'user_id' => $user->id,
             'file_count' => 1,
@@ -90,7 +90,7 @@ class BatchFileUploadTest extends TestCase
         $user = User::factory()->create();
         $folder = Folder::create(['user_id' => $user->id, 'name' => 'Documents']);
 
-        $response = $this->postJson('/api/files/batch', [
+        $response = $this->actingAs($user)->postJson('/api/files/batch', [
             'folder_id' => $folder->id,
             'user_id' => $user->id,
             'file_count' => 2,

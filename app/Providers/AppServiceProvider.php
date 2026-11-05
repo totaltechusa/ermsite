@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -26,6 +27,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        config([
+            'sanctum.stateful' => array_values(array_unique([
+                ...config('sanctum.stateful', []),
+                Sanctum::$currentRequestHostPlaceholder,
+            ])),
+        ]);
     }
 }

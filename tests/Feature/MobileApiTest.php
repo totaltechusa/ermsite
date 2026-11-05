@@ -77,6 +77,24 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.id', $user->id);
     }
 
+    public function test_first_party_session_works_when_lan_host_differs_from_app_url(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->withHeader('Origin', 'http://192.168.1.5:8080')
+            ->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.id', $user->id);
+
+        $this->withHeader('Origin', 'http://192.168.1.5:8080')
+            ->getJson("/api/v1/users/{$user->id}/folders-files")
+            ->assertOk();
+        $this->withHeader('Origin', 'http://192.168.1.5:8080')
+            ->getJson("/api/v1/todos?user_id={$user->id}")
+            ->assertOk();
+    }
+
     public function test_existing_web_api_routes_remain_available(): void
     {
         $this->getJson('/api/verify-email-domain?email=bad')->assertUnprocessable();

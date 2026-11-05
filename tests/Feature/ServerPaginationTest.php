@@ -280,7 +280,7 @@ class ServerPaginationTest extends TestCase
         $this->assertNotEmpty($storedPath);
         Storage::disk('public')->assertExists($storedPath);
 
-        $this->withToken($admin->createToken('test')->plainTextToken)
+        $this->actingAs($admin)
             ->getJson('/api/v1/users')
             ->assertOk()
             ->assertJsonPath('data.0.profile_photo_url', Storage::disk('public')->url($storedPath));

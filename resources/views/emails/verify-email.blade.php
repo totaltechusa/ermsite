@@ -16,7 +16,9 @@
 </head>
 <body>
     <div class="card">
-        <div class="logo-text">Employee Relationship Management</div>
+        <div style="text-align:center;margin-bottom:24px;">
+            <img src="{{ $message->embed(public_path('logo.png')) }}" alt="Employee Relationship Management" width="220" style="display:inline-block;width:220px;max-width:100%;height:auto;">
+        </div>
         <h1>Verify Your Email Address</h1>
         <p>Hello {{ $user->name }},</p>
         <p>Thank you for signing up with Employee Relationship Management. Please click the button below to verify your email address and activate full account privileges:</p>
@@ -33,4 +35,3 @@
     </div>
 </body>
 </html>
-

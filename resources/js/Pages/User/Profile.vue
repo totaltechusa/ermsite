@@ -480,6 +480,21 @@
                     </div>
                 </form>
             </div>
+
+            <section class="rounded-2xl border border-red-200 bg-red-50 p-6 sm:p-8">
+                <h2 class="text-sm font-bold text-red-800">Deactivate account</h2>
+                <p class="mt-2 text-xs leading-5 text-red-700">
+                    Deactivating your account signs you out and prevents future sign-in. Contact an administrator if you need your account reactivated.
+                </p>
+                <button
+                    type="button"
+                    :disabled="isDeactivating"
+                    @click="deactivateAccount"
+                    class="mt-4 rounded-xl bg-red-700 px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    {{ isDeactivating ? 'Deactivating...' : 'Deactivate my account' }}
+                </button>
+            </section>
         </div>
     </AppLayout>
 </template>
@@ -546,6 +561,7 @@ const passwordErrors = ref({});
 const showCurrentPassword = ref(false);
 const showNewPassword = ref(false);
 const showConfirmPassword = ref(false);
+const isDeactivating = ref(false);
 
 const passwordChecks = computed(() => {
     const p = passwordForm.value.password || '';
@@ -728,6 +744,22 @@ async function submitChangePassword() {
         }
     } finally {
         isChangingPassword.value = false;
+    }
+}
+
+async function deactivateAccount() {
+    if (!window.confirm('Deactivate your account and sign out? You will need an administrator to reactivate it.')) {
+        return;
+    }
+
+    isDeactivating.value = true;
+    try {
+        await axios.post('/api/v1/account/deactivate');
+        window.location.assign('/login');
+    } catch (error) {
+        console.error('Failed to deactivate account:', error);
+        layoutRef.value?.triggerToast(error.response?.data?.message || 'Failed to deactivate account');
+        isDeactivating.value = false;
     }
 }
 </script>

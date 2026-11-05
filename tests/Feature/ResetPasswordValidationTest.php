@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -26,6 +27,19 @@ class ResetPasswordValidationTest extends TestCase
                 ->component('Auth/ResetPassword')
                 ->where('firstName', 'Taylor')
                 ->where('lastName', 'Morgan'));
+    }
+
+    public function test_password_reset_email_embeds_the_logo_for_email_clients(): void
+    {
+        $user = User::factory()->create();
+
+        $html = Mail::render('emails.reset-password', [
+            'user' => $user,
+            'resetUrl' => 'https://example.test/reset-password/token',
+        ]);
+
+        $this->assertStringContainsString('data:image/png;base64,', $html);
+        $this->assertStringNotContainsString('192.168.', $html);
     }
 
     public function test_password_reset_link_remains_valid_after_sixty_minutes(): void
