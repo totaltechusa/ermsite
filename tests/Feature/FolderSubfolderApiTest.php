@@ -121,6 +121,74 @@ class FolderSubfolderApiTest extends TestCase
         $this->assertDatabaseMissing('folder_subfolders', ['id' => $subfolderId]);
     }
 
+    public function test_folder_listing_only_returns_subfolders_for_the_requested_folder(): void
+    {
+        $user = User::factory()->create();
+        $firstFolder = Folder::create(['user_id' => $user->id, 'name' => 'First']);
+        $secondFolder = Folder::create(['user_id' => $user->id, 'name' => 'Second']);
+        FolderSubfolder::create(['folder_id' => $firstFolder->id, 'name' => 'First subfolder']);
+        FolderSubfolder::create(['folder_id' => $secondFolder->id, 'name' => 'Second subfolder']);
+
+        $this->actingAs($user)
+            ->getJson("/api/v1/me/folders-files?folder_id={$secondFolder->id}")
+            ->assertOk()
+            ->assertJsonPath('subFolders', ['Second subfolder']);
+
+        $this->actingAs($user)
+            ->getJson('/api/v1/me/folders-files')
+            ->assertOk()
+            ->assertJsonPath('subFolders', []);
+    }
+
+    public function test_global_folder_search_returns_matching_folders_subfolders_and_files(): void
+    {
+        $user = User::factory()->create();
+        $folder = Folder::create(['user_id' => $user->id, 'name' => 'Archive']);
+        $otherFolder = Folder::create(['user_id' => $user->id, 'name' => 'Other']);
+        FolderSubfolder::create(['folder_id' => $folder->id, 'name' => 'Needle Subfolder']);
+        FolderSubfolder::create(['folder_id' => $otherFolder->id, 'name' => 'Empty Needle']);
+        $file = FolderFile::create([
+            'folder_id' => $folder->id,
+            'user_id' => $user->id,
+            'name' => 'Needle Report.pdf',
+            'sub_folder' => 'Needle Subfolder',
+        ]);
+
+        $this->actingAs($user)
+            ->getJson('/api/v1/me/folders-files?folder_search=Needle')
+            ->assertOk()
+            ->assertJsonPath('folders.0.id', $folder->id)
+            ->assertJsonPath('matchingFiles.0.id', $file->id)
+            ->assertJsonPath('matchingFiles.0.folderName', 'Archive')
+            ->assertJsonCount(2, 'matchingSubfolders');
+    }
+
+    public function test_search_inside_a_folder_only_returns_that_folders_files_and_subfolders(): void
+    {
+        $user = User::factory()->create();
+        $folder = Folder::create(['user_id' => $user->id, 'name' => 'Current']);
+        $otherFolder = Folder::create(['user_id' => $user->id, 'name' => 'Other']);
+        FolderSubfolder::create(['folder_id' => $folder->id, 'name' => 'Current Subfolder']);
+        FolderSubfolder::create(['folder_id' => $otherFolder->id, 'name' => 'Current Elsewhere']);
+        $currentFile = FolderFile::create([
+            'folder_id' => $folder->id,
+            'user_id' => $user->id,
+            'name' => 'Needle current.pdf',
+        ]);
+        FolderFile::create([
+            'folder_id' => $otherFolder->id,
+            'user_id' => $user->id,
+            'name' => 'Needle other.pdf',
+        ]);
+
+        $this->actingAs($user)
+            ->getJson("/api/v1/me/folders-files?folder_id={$folder->id}&search=Needle")
+            ->assertOk()
+            ->assertJsonPath('filesPagination.total', 1)
+            ->assertJsonPath('filesMap.0.0.id', $currentFile->id)
+            ->assertJsonPath('subFolders', ['Current Subfolder']);
+    }
+
     public function test_folder_files_view_serves_browser_previewable_files_and_explains_unsupported_types(): void
     {
         Storage::fake('public');

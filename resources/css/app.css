@@ -22,6 +22,7 @@
 }
 
 @layer utilities {
+    /* Prevent any unstyled black/gray text from ever appearing */
     .text-black,
     .text-gray-50,
     .text-gray-100,
@@ -35,5 +36,23 @@
     .text-gray-900,
     .text-gray-950 {
         color: var(--color-brand-navy) !important;
+    }
+
+    /* Prevent any default gray borders */
+    .border-gray-50,
+    .border-gray-100,
+    .border-gray-200,
+    .border-gray-300,
+    .border-gray-400,
+    .border-gray-500,
+    .border-gray-600 {
+        border-color: rgba(10, 49, 97, 0.15) !important;
+    }
+
+    /* Prevent any default gray / black backgrounds */
+    .bg-gray-50,
+    .bg-gray-100,
+    .bg-gray-200 {
+        background-color: var(--color-brand-navy-light) !important;
     }
 }

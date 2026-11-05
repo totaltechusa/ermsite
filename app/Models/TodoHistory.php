@@ -16,6 +16,8 @@ class TodoHistory extends Model
         'event_type',
         'from_value',
         'to_value',
+        'from_user_name',
+        'to_user_name',
         'cycle_id',
     ];
 

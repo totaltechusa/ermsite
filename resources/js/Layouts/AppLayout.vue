@@ -1,12 +1,12 @@
 <template>
     <div class="min-h-screen flex flex-col bg-[#F4F6F9] text-[#0A3161]">
         <!-- Top Navigation Bar -->
-        <header class="bg-white border-b border-gray-200 sticky top-0 z-40 px-4 sm:px-8 py-3.5 flex items-center justify-between shadow-xs">
+        <header class="bg-white border-b border-[#0A3161]/15 sticky top-0 z-40 px-4 sm:px-8 py-3.5 flex items-center justify-between shadow-xs">
             <div class="flex items-center space-x-3">
                 <!-- Mobile Menu Toggle -->
                 <button
                     @click="mobileSidebarOpen = !mobileSidebarOpen"
-                    class="lg:hidden p-2 rounded-lg text-gray-600 hover:bg-gray-100 focus:outline-none cursor-pointer"
+                    class="lg:hidden p-2 rounded-lg text-[#0A3161] hover:bg-[#EAF1F8] focus:outline-none cursor-pointer"
                     aria-label="Toggle menu"
                 >
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -46,9 +46,9 @@
                     mobileSidebarOpen ? 'translate-x-0 shadow-xl lg:shadow-none' : '-translate-x-full lg:translate-x-0'
                 ]"
             >
-                <div class="bg-white border border-gray-200/90 rounded-2xl p-4 shadow-2xs lg:sticky lg:top-20 space-y-4">
+                <div class="bg-white border border-[#0A3161]/15 rounded-2xl p-4 shadow-2xs lg:sticky lg:top-20 space-y-4">
                     <!-- User Profile Area -->
-                    <div class="px-1 pb-3 border-b border-gray-100">
+                    <div class="px-1 pb-3 border-b border-[#0A3161]/10">
                         <div class="flex items-center space-x-3">
                             <div class="relative">
                                 <img
@@ -56,7 +56,7 @@
                                     :alt="isAdmin ? 'Employee Relationship Management' : `${authUser?.name || 'User'} profile photo`"
                                     :class="isAdmin
                                         ? 'h-9 sm:h-11 w-auto max-w-[240px] sm:max-w-[280px] object-contain transition-transform duration-200 group-hover:scale-[1.02]'
-                                        : 'h-11 w-11 rounded-full object-cover border border-gray-200'"
+                                        : 'h-11 w-11 rounded-full object-cover border border-[#0A3161]/20'"
                                 >
                                 <span class="absolute bottom-0 right-0 w-3 h-3 bg-[#0A3161] border-2 border-white rounded-full"></span>
                             </div>
@@ -72,7 +72,7 @@
                     </div>
 
                     <!-- Navigation Links -->
-                    <nav class="space-y-1 text-sm font-semibold text-gray-700">
+                    <nav class="space-y-1 text-sm font-semibold text-[#0A3161]">
                         <!-- Dashboard -->
                         <Link
                             href="/dashboard"
@@ -80,7 +80,7 @@
                                 'flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all cursor-pointer',
                                 isDashboardActive
                                     ? 'bg-[#0A3161] text-white shadow-xs font-bold'
-                                    : 'hover:bg-gray-100 text-gray-700 hover:text-[#0A3161]'
+                                    : 'hover:bg-[#EAF1F8] text-[#0A3161] hover:text-[#0A3161]'
                             ]"
                         >
                             <svg class="w-5 h-5 shrink-0" fill="currentColor" viewBox="0 0 20 20">
@@ -98,7 +98,7 @@
                                     'flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all cursor-pointer',
                                     isDirectoriesActive
                                         ? 'bg-[#0A3161] text-white shadow-xs font-bold'
-                                        : 'hover:bg-gray-100 text-gray-700 hover:text-[#0A3161]'
+                                        : 'hover:bg-[#EAF1F8] text-[#0A3161] hover:text-[#0A3161]'
                                 ]"
                             >
                                 <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -115,13 +115,28 @@
                                     'flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all cursor-pointer',
                                     isManageUsersActive
                                         ? 'bg-[#0A3161] text-white shadow-xs font-bold'
-                                        : 'hover:bg-gray-100 text-gray-700 hover:text-[#0A3161]'
+                                        : 'hover:bg-[#EAF1F8] text-[#0A3161] hover:text-[#0A3161]'
                                 ]"
                             >
                                 <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path>
                                 </svg>
                                 <span>Manage Users</span>
+                            </Link>
+
+                            <Link
+                                href="/profile"
+                                :class="[
+                                    'flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all cursor-pointer',
+                                    isProfileActive
+                                        ? 'bg-[#0A3161] text-white shadow-xs font-bold'
+                                        : 'hover:bg-[#EAF1F8] text-[#0A3161] hover:text-[#0A3161]'
+                                ]"
+                            >
+                                <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
+                                </svg>
+                                <span>My Profile</span>
                             </Link>
                         </template>
 
@@ -134,7 +149,7 @@
                                     'flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all cursor-pointer',
                                     isMyFoldersActive
                                         ? 'bg-[#0A3161] text-white shadow-xs font-bold'
-                                        : 'hover:bg-gray-100 text-gray-700 hover:text-[#0A3161]'
+                                        : 'hover:bg-[#EAF1F8] text-[#0A3161] hover:text-[#0A3161]'
                                 ]"
                             >
                                 <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -150,7 +165,7 @@
                                     'flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all cursor-pointer',
                                     isProfileActive
                                         ? 'bg-[#0A3161] text-white shadow-xs font-bold'
-                                        : 'hover:bg-gray-100 text-gray-700 hover:text-[#0A3161]'
+                                        : 'hover:bg-[#EAF1F8] text-[#0A3161] hover:text-[#0A3161]'
                                 ]"
                             >
                                 <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -162,9 +177,9 @@
                     </nav>
 
                     <!-- Sidebar Footer Info / Badge -->
-                    <div class="pt-3 border-t border-gray-100">
-                        <div class="px-2 py-2 bg-gray-50 rounded-xl text-center">
-                            <span class="text-[11px] font-semibold text-gray-500 block">System Version</span>
+                    <div class="pt-3 border-t border-[#0A3161]/10">
+                        <div class="px-2 py-2 bg-[#EAF1F8] rounded-xl text-center">
+                            <span class="text-[11px] font-semibold text-[#0A3161]/70 block">System Version</span>
                             <span class="text-xs font-bold text-[#0A3161]">v2.4.0 • Enterprise</span>
                         </div>
                     </div>
@@ -175,7 +190,7 @@
             <div
                 v-if="mobileSidebarOpen"
                 @click="mobileSidebarOpen = false"
-                class="fixed inset-0 bg-black/30 z-20 lg:hidden"
+                class="fixed inset-0 bg-[#0A3161]/40 z-20 lg:hidden"
             ></div>
 
             <!-- Main Content Slot -->
@@ -185,8 +200,8 @@
         </div>
 
         <!-- Grounded / Fixed Footer -->
-        <footer class="mt-auto sticky bottom-0 z-30 bg-white/95 backdrop-blur-xs border-t border-gray-200/90 py-3 px-4 sm:px-6 lg:px-8">
-            <div class="w-full flex items-center justify-center text-center text-xs sm:text-sm text-gray-600 font-medium">
+        <footer class="mt-auto sticky bottom-0 z-30 bg-white/95 backdrop-blur-xs border-t border-[#0A3161]/15 py-3 px-4 sm:px-6 lg:px-8">
+            <div class="w-full flex items-center justify-center text-center text-xs sm:text-sm text-[#0A3161]/80 font-medium">
                 <span>&copy; {{ currentYear }} <strong class="text-[#0A3161] font-bold">Employee Relationship Management</strong>. All rights reserved.</span>
             </div>
         </footer>
@@ -194,11 +209,11 @@
         <!-- Custom Logout Confirmation Popup Modal -->
         <div
             v-if="showLogoutModal"
-            class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs transition-opacity duration-200"
+            class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A3161]/50 backdrop-blur-xs transition-opacity duration-200"
             @click.self="showLogoutModal = false"
             @keydown.esc="showLogoutModal = false"
         >
-            <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-gray-100 transform transition-all text-center">
+            <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-[#0A3161]/15 transform transition-all text-center">
                 <div class="w-14 h-14 rounded-full bg-[#FDF0F3] text-[#B31942] flex items-center justify-center mx-auto mb-4 border border-[#B31942]/20">
                     <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
@@ -206,13 +221,13 @@
                 </div>
 
                 <h3 class="text-lg font-extrabold text-[#0A3161]">Sign Out</h3>
-                <p class="text-xs text-gray-500 mt-1 mb-6">Are you sure you want to log out of your session?</p>
+                <p class="text-xs text-[#0A3161]/70 mt-1 mb-6">Are you sure you want to log out of your session?</p>
 
                 <div class="grid grid-cols-2 gap-3">
                     <button
                         type="button"
                         @click="showLogoutModal = false"
-                        class="w-full py-2.5 px-4 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer"
+                        class="w-full py-2.5 px-4 rounded-xl border border-[#0A3161]/20 text-xs font-bold text-[#0A3161] bg-[#EAF1F8] hover:bg-[#EAF1F8]/80 transition-colors cursor-pointer"
                     >
                         Cancel
                     </button>

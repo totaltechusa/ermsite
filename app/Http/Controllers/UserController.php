@@ -8,6 +8,7 @@ use App\Http\Requests\Api\UpdateProfileRequest;
 use App\Http\Requests\Api\UpdateUserRequest;
 use App\Models\Folder;
 use App\Models\FolderFile;
+use App\Models\FolderSubfolder;
 use App\Models\Todo;
 use App\Models\TodoHistory;
 use App\Models\User;
@@ -46,6 +47,55 @@ class UserController extends Controller
 
         $users = $this->userRepository->paginate($filters, $this->perPage($request))
             ->through(fn ($user) => $user->loadCount(['folders', 'files']));
+
+        $search = trim((string) $request->input('search', ''));
+        if ($search !== '' && $users->isNotEmpty()) {
+            $userIds = $users->getCollection()->pluck('id');
+            $matchingFolders = Folder::whereIn('user_id', $userIds)
+                ->where('name', 'like', "%{$search}%")
+                ->get(['id', 'user_id', 'name'])
+                ->groupBy('user_id');
+
+            $matchingFiles = FolderFile::whereIn('user_id', $userIds)
+                ->where(function ($query) use ($search) {
+                    $query->where('name', 'like', "%{$search}%")
+                        ->orWhere('sub_folder', 'like', "%{$search}%")
+                        ->orWhere('type', 'like', "%{$search}%")
+                        ->orWhere('admin_note', 'like', "%{$search}%");
+                })
+                ->with('folder:id,name')
+                ->get(['id', 'user_id', 'folder_id', 'name', 'sub_folder', 'type', 'size', 'uploaded_by', 'url', 'admin_note'])
+                ->groupBy('user_id');
+
+            $matchingSubfolders = FolderSubfolder::whereHas('folder', fn ($query) => $query->whereIn('user_id', $userIds))
+                ->where('name', 'like', "%{$search}%")
+                ->with('folder:id,user_id,name')
+                ->get(['id', 'folder_id', 'name'])
+                ->groupBy(fn ($subfolder) => $subfolder->folder->user_id);
+
+            $users->getCollection()->each(function ($user) use ($matchingFolders, $matchingFiles, $matchingSubfolders): void {
+                $user->setRelation('folders', $matchingFolders->get($user->id, collect())->values());
+                $user->setRelation('files', $matchingFiles->get($user->id, collect())->map(fn (FolderFile $file) => [
+                    'id' => $file->id,
+                    'folder_id' => $file->folder_id,
+                    'folder_name' => $file->folder?->name,
+                    'name' => $file->name,
+                    'sub_folder' => $file->sub_folder,
+                    'subFolder' => $file->sub_folder,
+                    'type' => $file->type,
+                    'size' => $file->size,
+                    'uploadedBy' => $file->uploaded_by,
+                    'admin_note' => $file->admin_note,
+                    'url' => $file->url,
+                ])->values());
+                $user->setAttribute('subfolders', $matchingSubfolders->get($user->id, collect())->map(fn ($subfolder) => [
+                    'id' => $subfolder->id,
+                    'folder_id' => $subfolder->folder_id,
+                    'folder_name' => $subfolder->folder?->name,
+                    'name' => $subfolder->name,
+                ])->values());
+            });
+        }
 
         return $this->successResponse('Users retrieved successfully.', [
             'data' => $users->items(),
@@ -1171,7 +1221,43 @@ class UserController extends Controller
     public function deactivateAccount(Request $request)
     {
         $user = $request->user();
+        $hasIncompleteTodos = \App\Models\Todo::query()
+            ->where(function ($query) use ($user) {
+                $query->whereExists(function ($assignments) use ($user) {
+                    $assignments->selectRaw('1')
+                        ->from('todo_user')
+                        ->whereColumn('todo_user.todo_id', 'todos.id')
+                        ->where('todo_user.user_id', $user->id)
+                        ->where('todo_user.completed', false)
+                        ->where(function ($status) {
+                            $status->whereNull('todo_user.status')
+                                ->orWhere('todo_user.status', '!=', 'completed');
+                        });
+                })->orWhere(function ($legacy) use ($user) {
+                    $legacy->where('todos.user_id', $user->id)
+                        ->where('todos.completed', false)
+                        ->where(function ($status) {
+                            $status->whereNull('todos.status')
+                                ->orWhere('todos.status', '!=', 'completed');
+                        })
+                        ->whereNotExists(function ($assignments) {
+                            $assignments->selectRaw('1')
+                                ->from('todo_user')
+                                ->whereColumn('todo_user.todo_id', 'todos.id');
+                        });
+                });
+            })
+            ->exists();
+
+        if ($hasIncompleteTodos) {
+            return $this->failureResponse(
+                'You cannot deactivate your account while you have incomplete tasks. Complete or reassign them first.',
+                409
+            );
+        }
+
         $user->forceFill(['status' => 'inactive'])->save();
+        $user->tokens()->delete();
         $user->delete();
 
         if (Auth::guard('web')->check()) {

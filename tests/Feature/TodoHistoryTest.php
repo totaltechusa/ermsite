@@ -40,22 +40,16 @@ class TodoHistoryTest extends TestCase
         $history = $historyResponse->json('data.history');
 
         $this->assertSame(
-            ['assigned', 'status_changed', 'unassigned', 'assigned', 'status_changed'],
+            ['assigned', 'status_changed'],
             array_column($history, 'event_type')
         );
-        $this->assertSame('User B', $history[0]['affected_user_name']);
+        $this->assertSame('User C', $history[0]['affected_user_name']);
         $this->assertSame('Admin User', $history[0]['actor_name']);
         $this->assertSame('pending', $history[1]['from_value']);
-        $this->assertSame('in_progress', $history[1]['to_value']);
-        $this->assertSame('User B', $history[1]['actor_name']);
+        $this->assertSame('completed', $history[1]['to_value']);
+        $this->assertSame('User C', $history[1]['actor_name']);
         $this->assertSame($history[0]['cycle_id'], $history[1]['cycle_id']);
-        $this->assertSame($history[0]['cycle_id'], $history[2]['cycle_id']);
-        $this->assertNotSame($history[0]['cycle_id'], $history[3]['cycle_id']);
-        $this->assertSame('User C', $history[3]['affected_user_name']);
-        $this->assertSame('completed', $history[4]['to_value']);
-        $this->assertSame('User C', $history[4]['actor_name']);
-        $this->assertSame($history[3]['cycle_id'], $history[4]['cycle_id']);
-        $this->assertNotEmpty($history[4]['created_at']);
+        $this->assertNotEmpty($history[1]['created_at']);
 
         $this->actingAs($userC)->getJson("/api/todos/{$todoId}/history")->assertOk();
         $this->actingAs($userB)->getJson("/api/todos/{$todoId}/history")->assertOk()
@@ -97,6 +91,42 @@ class TodoHistoryTest extends TestCase
             ->assertJsonPath('data.history', []);
     }
 
+    public function test_admin_task_history_is_limited_to_the_selected_assignee(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $selectedUser = User::factory()->create(['name' => 'Selected Assignee', 'role' => 'user']);
+        $otherUser = User::factory()->create(['name' => 'Other Assignee', 'role' => 'user']);
+        $todo = Todo::create([
+            'title' => 'Shared task',
+            'status' => 'pending',
+            'completed' => false,
+        ]);
+        $todo->users()->attach([
+            $selectedUser->id => ['status' => 'pending', 'completed' => false],
+            $otherUser->id => ['status' => 'pending', 'completed' => false],
+        ]);
+
+        foreach ([$selectedUser, $otherUser] as $user) {
+            \App\Models\TodoHistory::create([
+                'todo_id' => $todo->id,
+                'actor_id' => $admin->id,
+                'actor_name' => $admin->name,
+                'affected_user_id' => $user->id,
+                'affected_user_name' => $user->name,
+                'event_type' => 'assigned',
+                'from_value' => 'unassigned',
+                'to_value' => 'assigned',
+            ]);
+        }
+
+        $this->actingAs($admin)
+            ->getJson("/api/todos/{$todo->id}/history?selected_user_id={$selectedUser->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.history')
+            ->assertJsonPath('data.history.0.affected_user_id', $selectedUser->id)
+            ->assertJsonPath('data.history.0.affected_user_name', 'Selected Assignee');
+    }
+
     public function test_admin_assignment_to_selected_user_is_recorded_in_task_history(): void
     {
         $admin = User::factory()->create(['name' => 'Admin User', 'role' => 'admin']);
@@ -128,6 +158,104 @@ class TodoHistoryTest extends TestCase
             ->assertJsonPath('data.history.0.event_type', 'assigned')
             ->assertJsonPath('data.history.0.actor_name', 'Admin User')
             ->assertJsonPath('data.history.0.affected_user_name', 'Selected User');
+    }
+
+    public function test_incomplete_task_transfer_shows_both_users_but_completed_task_only_shows_assignment(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $fromUser = User::factory()->create(['name' => 'Current User', 'role' => 'user']);
+        $toUser = User::factory()->create(['name' => 'Next User', 'role' => 'user']);
+        $todo = Todo::create([
+            'title' => 'Pending assignment',
+            'status' => 'pending',
+            'completed' => false,
+        ]);
+        $todo->users()->attach($fromUser->id, ['status' => 'pending', 'completed' => false]);
+
+        $this->actingAs($admin)->postJson("/api/todos/{$todo->id}/assign", [
+            'user_ids' => [$toUser->id],
+        ])->assertOk();
+
+        $this->actingAs($admin)
+            ->getJson("/api/todos/{$todo->id}/history?selected_user_id={$toUser->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.history')
+            ->assertJsonPath('data.history.0.from_user_name', 'Current User')
+            ->assertJsonPath('data.history.0.to_user_name', 'Next User');
+
+        $completedFromUser = User::factory()->create(['name' => 'Completed Owner', 'role' => 'user']);
+        $completedToUser = User::factory()->create(['name' => 'Completed Recipient', 'role' => 'user']);
+        $completedTodo = Todo::create([
+            'title' => 'Completed assignment',
+            'status' => 'completed',
+            'completed' => true,
+        ]);
+        $completedTodo->users()->attach($completedFromUser->id, ['status' => 'completed', 'completed' => true]);
+
+        $this->actingAs($admin)->postJson("/api/todos/{$completedTodo->id}/assign", [
+            'user_ids' => [$completedToUser->id],
+        ])->assertOk();
+
+        $this->actingAs($admin)
+            ->getJson("/api/todos/{$completedTodo->id}/history?selected_user_id={$completedToUser->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.history')
+            ->assertJsonPath('data.history.0.from_user_name', null)
+            ->assertJsonPath('data.history.0.to_user_name', null);
+    }
+
+    public function test_user_can_only_change_their_own_assignment_on_an_accessible_task(): void
+    {
+        $user = User::factory()->create(['role' => 'user']);
+        $otherUser = User::factory()->create(['role' => 'user']);
+        $todo = Todo::create([
+            'title' => 'Assigned task',
+            'status' => 'pending',
+            'completed' => false,
+        ]);
+        $todo->users()->attach($user->id, ['status' => 'pending', 'completed' => false]);
+
+        $this->actingAs($user)->postJson("/api/todos/{$todo->id}/users/{$user->id}/assignment", [
+            'assigned' => false,
+        ])->assertOk();
+
+        $this->assertDatabaseMissing('todo_user', [
+            'todo_id' => $todo->id,
+            'user_id' => $user->id,
+        ]);
+
+        $this->actingAs($user)->postJson("/api/todos/{$todo->id}/users/{$otherUser->id}/assignment", [
+            'assigned' => true,
+        ])->assertForbidden();
+
+        $unassignedTodo = Todo::create([
+            'title' => 'Unassigned task',
+            'status' => 'pending',
+            'completed' => false,
+        ]);
+        $this->actingAs($user)->postJson("/api/todos/{$unassignedTodo->id}/users/{$user->id}/assignment", [
+            'assigned' => true,
+        ])->assertForbidden();
+    }
+
+    public function test_admin_can_change_another_users_assignment(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $user = User::factory()->create(['role' => 'user']);
+        $todo = Todo::create([
+            'title' => 'Admin-managed task',
+            'status' => 'pending',
+            'completed' => false,
+        ]);
+
+        $this->actingAs($admin)->postJson("/api/todos/{$todo->id}/users/{$user->id}/assignment", [
+            'assigned' => true,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('todo_user', [
+            'todo_id' => $todo->id,
+            'user_id' => $user->id,
+        ]);
     }
 
     public function test_admin_can_change_pending_task_status_for_selected_assignee(): void
@@ -425,7 +553,18 @@ class TodoHistoryTest extends TestCase
             'actor_id' => $userB->id,
             'affected_user_id' => $userC->id,
             'event_type' => 'assigned',
+            'from_user_name' => 'User B',
+            'to_user_name' => 'User C',
         ]);
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->getJson("/api/todos/{$todo->id}/history?selected_user_id={$userC->id}")
+            ->assertOk()
+            ->assertJsonFragment([
+                'event_type' => 'assigned',
+                'from_user_name' => 'User B',
+                'to_user_name' => 'User C',
+            ]);
 
         $this->actingAs($userC)->postJson("/api/todos/{$todo->id}/toggle", [
             'status' => 'completed',

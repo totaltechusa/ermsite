@@ -64,7 +64,7 @@
                     <div>
                         <h2 class="text-lg font-bold text-[#0A3161]">{{ form.name || 'User Profile' }}</h2>
                         <p class="text-xs text-gray-500">{{ form.email }}</p>
-                        <p class="mt-1 text-[11px] text-gray-400">Choose a JPG, PNG, GIF, or WEBP image (max 2 MB).</p>
+                        <p class="mt-1 text-[11px] text-gray-400">Choose a JPG, JPEG, PNG, GIF (max 2 MB).</p>
                         <span v-if="errors.profile_photo" class="text-[11px] text-[#B31942] font-semibold mt-1 block">
                             {{ errors.profile_photo[0] || errors.profile_photo }}
                         </span>
@@ -87,7 +87,7 @@
                                     v-model="form.first_name"
                                     @input="validateNameInput('first_name')"
                                     type="text"
-                                    maxlength="255"
+                                    maxlength="100"
                                     placeholder="Enter first name"
                                     class="w-full px-3.5 py-2.5 text-xs bg-gray-50 border border-gray-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#0A3161]/30 focus:border-[#0A3161]"
                                 />
@@ -103,7 +103,7 @@
                                     v-model="form.last_name"
                                     @input="validateNameInput('last_name')"
                                     type="text"
-                                    maxlength="255"
+                                    maxlength="100"
                                     placeholder="Enter last name"
                                     class="w-full px-3.5 py-2.5 text-xs bg-gray-50 border border-gray-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#0A3161]/30 focus:border-[#0A3161]"
                                 />
@@ -118,6 +118,7 @@
                                 <input
                                     v-model="form.email"
                                     type="email"
+                                    maxlength="100"
                                     disabled
                                     placeholder="Enter email address"
                                     class="w-full px-3.5 py-2.5 text-xs bg-gray-100 border border-gray-200 rounded-xl text-gray-500 cursor-not-allowed"
@@ -150,7 +151,10 @@
                                     <!-- Phone Number Input attached on right side -->
                                     <input
                                         v-model="form.phone"
+                                        @input="form.phone = form.phone.replace(/\D/g, '').slice(0, 11)"
                                         type="tel"
+                                        inputmode="numeric"
+                                        maxlength="11"
                                         placeholder="555-0199"
                                         class="w-full px-3 py-2.5 bg-transparent text-gray-900 text-xs outline-none placeholder:text-gray-400"
                                     />
@@ -163,7 +167,7 @@
                                 <input
                                     v-model="form.dob"
                                     type="date"
-                                    :max="today"
+                                    :max="adultDobCutoff"
                                     class="w-full px-3.5 py-2.5 text-xs bg-gray-50 border border-gray-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#0A3161]/30 focus:border-[#0A3161]"
                                 />
                             </div>
@@ -481,20 +485,20 @@
                 </form>
             </div>
 
-            <section class="rounded-2xl border border-red-200 bg-red-50 p-6 sm:p-8">
-                <h2 class="text-sm font-bold text-red-800">Deactivate account</h2>
-                <p class="mt-2 text-xs leading-5 text-red-700">
+            <!-- <section v-if="form.role !== 'admin'" class="rounded-2xl border border-[#B31942]/30 bg-[#FDF0F3] p-6 sm:p-8">
+                <h2 class="text-sm font-bold text-[#B31942]">Deactivate account</h2>
+                <p class="mt-2 text-xs leading-5 text-[#B31942]">
                     Deactivating your account signs you out and prevents future sign-in. Contact an administrator if you need your account reactivated.
                 </p>
                 <button
                     type="button"
                     :disabled="isDeactivating"
                     @click="deactivateAccount"
-                    class="mt-4 rounded-xl bg-red-700 px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    class="mt-4 rounded-xl bg-[#B31942] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#941334] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     {{ isDeactivating ? 'Deactivating...' : 'Deactivate my account' }}
                 </button>
-            </section>
+            </section> -->
         </div>
     </AppLayout>
 </template>
@@ -541,8 +545,9 @@ const form = ref({
     role: props.user?.role || 'user',
 });
 
-const today = (() => {
+const adultDobCutoff = (() => {
     const date = new Date();
+    date.setFullYear(date.getFullYear() - 18);
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');

@@ -60,6 +60,9 @@ class UserRepository implements UserInterface
                   ->orWhereHas('folders', function ($fq) use ($search) {
                       $fq->where('name', 'like', "%{$search}%");
                   })
+                  ->orWhereHas('folders.subfolders', function ($sq) use ($search) {
+                      $sq->where('name', 'like', "%{$search}%");
+                  })
                   ->orWhereHas('files', function ($ffq) use ($search) {
                       $ffq->where('name', 'like', "%{$search}%")
                           ->orWhere('sub_folder', 'like', "%{$search}%")

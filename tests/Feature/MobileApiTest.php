@@ -21,6 +21,7 @@ class MobileApiTest extends TestCase
             'first_name' => 'Taylor',
             'last_name' => 'Morgan',
             'email' => 'taylor@gmail.com',
+            'dob' => now()->subYears(18)->toDateString(),
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
         ])->assertAccepted()

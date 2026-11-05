@@ -25,5 +25,9 @@ class Folder extends Model
     {
         return $this->hasMany(FolderFile::class);
     }
-}
 
+    public function subfolders(): HasMany
+    {
+        return $this->hasMany(FolderSubfolder::class);
+    }
+}

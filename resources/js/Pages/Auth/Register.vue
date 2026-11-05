@@ -112,7 +112,7 @@
                                 v-model="form.first_name"
                                 @input="onNameInput('first_name')"
                                 type="text"
-                                maxlength="255"
+                                maxlength="100"
                                 autofocus
                                 placeholder="e.g. John"
                                 :class="[
@@ -134,7 +134,7 @@
                                 v-model="form.last_name"
                                 @input="onNameInput('last_name')"
                                 type="text"
-                                maxlength="255"
+                                maxlength="100"
                                 placeholder="e.g. Doe"
                                 :class="[
                                     'w-full px-3.5 py-2.5 bg-gray-50/80 hover:bg-gray-50 focus:bg-white text-gray-900 text-sm rounded-xl border transition-all placeholder:text-gray-400 outline-none',
@@ -178,6 +178,7 @@
                                 v-model="form.email"
                                 @input="onEmailInput"
                                 type="email"
+                                maxlength="100"
                                 placeholder="name@company.com"
                                 :class="[
                                     'w-full pl-10 pr-4 py-2.5 bg-gray-50/80 hover:bg-gray-50 focus:bg-white text-gray-900 text-sm rounded-xl border transition-all placeholder:text-gray-400 outline-none',
@@ -230,10 +231,11 @@
                                 </div>
                                 <input
                                     v-model="phoneInput"
-                                    @input="clearFieldError('phone')"
+                                    @input="onPhoneInput"
                                     type="tel"
-                                    inputmode="tel"
+                                    inputmode="numeric"
                                     autocomplete="tel-national"
+                                    maxlength="11"
                                     placeholder="555-0123"
                                     class="w-full px-3.5 py-2.5 bg-transparent text-gray-900 text-sm outline-none placeholder:text-gray-400"
                                 />
@@ -263,6 +265,26 @@
                             <p v-if="hasFieldError('pincode')" class="text-xs text-[#B31942] font-semibold mt-1">
                                 {{ getFieldError('pincode') }}
                             </p>
+                        </div>
+
+                        <div class="sm:col-span-4">
+                            <label class="block text-xs font-bold text-[#0A3161] mb-1.5">Date of Birth *</label>
+                            <input
+                                v-model="form.dob"
+                                @input="clearFieldError('dob')"
+                                type="date"
+                                :max="adultDobCutoff"
+                                :class="[
+                                    'w-full px-3.5 py-2.5 bg-gray-50/80 hover:bg-gray-50 focus:bg-white text-gray-900 text-sm rounded-xl border transition-all outline-none',
+                                    hasFieldError('dob')
+                                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-200 bg-red-50/30'
+                                        : 'border-gray-200 focus:border-[#0A3161] focus:ring-2 focus:ring-[#0A3161]/20'
+                                ]"
+                            />
+                            <p v-if="hasFieldError('dob')" class="text-xs text-[#B31942] font-semibold mt-1">
+                                {{ getFieldError('dob') }}
+                            </p>
+                            <p v-else class="mt-1 text-[11px] text-[#0A3161]/70">You must be at least 18 years old to register.</p>
                         </div>
                     </div>
 
@@ -493,6 +515,14 @@ const form = useForm({
     password: '',
     password_confirmation: '',
 });
+const adultDobCutoff = (() => {
+    const date = new Date();
+    date.setFullYear(date.getFullYear() - 18);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+})();
 const phoneInput = ref(props.registrationDetails.phone || '');
 const otpForm = useForm({ otp: '' });
 const resendForm = useForm({});
@@ -503,6 +533,7 @@ const clientErrors = reactive({
     first_name: '',
     last_name: '',
     email: '',
+    dob: '',
     phone: '',
     pincode: '',
     password: '',
@@ -570,6 +601,11 @@ function onNameInput(field) {
     if (form.password) {
         validateField('password');
     }
+}
+
+function onPhoneInput(event) {
+    phoneInput.value = event.target.value.replace(/\D/g, '').slice(0, 11);
+    clearFieldError('phone');
 }
 
 function onPasswordInput() {
@@ -675,11 +711,17 @@ function validateField(field) {
                 clientErrors.email = 'Temporary/disposable email addresses are prohibited to prevent fraud.';
             }
         }
+    } else if (field === 'dob') {
+        if (!form.dob) {
+            clientErrors.dob = 'Please enter your date of birth.';
+        } else if (form.dob > adultDobCutoff) {
+            clientErrors.dob = 'You must be at least 18 years old to register.';
+        }
     } else if (field === 'phone') {
         const phone = phoneInput.value;
         if (phone && phone.trim()) {
-            if (!/^[0-9+\s()\-]{6,20}$/.test(phone.trim())) {
-                clientErrors.phone = 'Please enter a valid phone number (at least 6 digits).';
+            if (!/^\d{1,11}$/.test(phone.trim())) {
+                clientErrors.phone = 'Phone number must contain no more than 11 digits.';
             }
         }
     } else if (field === 'pincode') {
@@ -725,6 +767,7 @@ function validateAllFields() {
     validateField('first_name');
     validateField('last_name');
     validateField('email');
+    validateField('dob');
     validateField('phone');
     validateField('pincode');
     validateField('password');

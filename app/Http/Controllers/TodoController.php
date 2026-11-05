@@ -20,7 +20,7 @@ class TodoController extends Controller
         abort_unless($this->isAdmin(), 403);
     }
 
-    private function recordAssignmentChanges(Todo $todo, array $beforeIds, array $afterIds): void
+    private function recordAssignmentChanges(Todo $todo, array $beforeIds, array $afterIds, ?array $handoff = null): void
     {
         $beforeIds = array_values(array_unique(array_map('intval', $beforeIds)));
         $afterIds = array_values(array_unique(array_map('intval', $afterIds)));
@@ -56,10 +56,35 @@ class TodoController extends Controller
                 'event_type' => 'assigned',
                 'from_value' => 'unassigned',
                 'to_value' => 'assigned',
+                'from_user_name' => $handoff['from_user_name'] ?? null,
+                'to_user_name' => $handoff['to_user_name'] ?? null,
             ]);
             $entry->cycle_id = $entry->id;
             $entry->save();
         }
+    }
+
+    private function assignmentHandoff(Todo $todo, array $beforeIds, array $afterIds): ?array
+    {
+        if ($todo->completed) {
+            return null;
+        }
+
+        $removedIds = array_values(array_diff($beforeIds, $afterIds));
+        $addedIds = array_values(array_diff($afterIds, $beforeIds));
+        if (count($removedIds) !== 1 || count($addedIds) !== 1) {
+            return null;
+        }
+
+        $names = User::whereIn('id', [$removedIds[0], $addedIds[0]])->pluck('name', 'id');
+        if (!$names->has($removedIds[0]) || !$names->has($addedIds[0])) {
+            return null;
+        }
+
+        return [
+            'from_user_name' => $names->get($removedIds[0]),
+            'to_user_name' => $names->get($addedIds[0]),
+        ];
     }
 
     private function activeAssignmentCycleId(Todo $todo, int $userId): ?int
@@ -115,6 +140,24 @@ class TodoController extends Controller
             ? 'completed'
             : ($assignments->contains(fn ($assignment) => $assignment->status === 'in_progress') ? 'in_progress' : 'pending');
         $todo->save();
+    }
+
+    private function hasIncompleteAssignments(Todo $todo): bool
+    {
+        $assignments = DB::table('todo_user')
+            ->where('todo_id', $todo->id)
+            ->get(['completed', 'status']);
+
+        if ($assignments->isNotEmpty()) {
+            return $assignments->contains(
+                fn ($assignment) => ! (bool) $assignment->completed
+                    && strtolower((string) $assignment->status) !== 'completed'
+            );
+        }
+
+        return $todo->user_id !== null
+            && ! (bool) $todo->completed
+            && strtolower((string) $todo->status) !== 'completed';
     }
 
     /**
@@ -352,10 +395,13 @@ class TodoController extends Controller
 
         $authUser = auth()->user();
         $isAdmin = $this->isAdmin();
-        if (!$isAdmin) {
-            // For regular users, automatically assign to themselves
+        // if (!$isAdmin) {
+        //     if (($userIds && array_diff($userIds, [$authUser->id]))
+        //         || (!empty($validated['user_id']) && (int) $validated['user_id'] !== (int) $authUser->id)) {
+        //         abort(403);
+        //     }
             $userIds = [(int) $authUser->id];
-        }
+        // }
 
         // When admin creates a task, validate that at least one user is assigned
         if ($isAdmin && empty($userIds)) {
@@ -445,14 +491,19 @@ class TodoController extends Controller
     public function update(Request $request, $id)
     {
         $todo = Todo::findOrFail($id);
-        $authUser = auth()->user();
-        $isAdmin = $this->isAdmin();
-
-        if (!$isAdmin) {
-            $userId = (int) $authUser->id;
+        if (!$this->isAdmin()) {
+            $userId = (int) $request->user()->id;
             $isAssigned = $todo->users()->whereKey($userId)->exists()
                 || (int) $todo->user_id === $userId;
-            abort_unless($isAssigned, 403);
+            $hasOtherAssignees = $todo->users()->where('users.id', '!=', $userId)->exists();
+            abort_unless($isAssigned && !$hasOtherAssignees, 403);
+            abort_if(
+                $request->exists('title')
+                    || $request->exists('user_ids')
+                    || $request->exists('status')
+                    || $request->exists('completed'),
+                403
+            );
         }
         $previousUserIds = $todo->users()->pluck('users.id')->all();
 
@@ -471,53 +522,23 @@ class TodoController extends Controller
         if (array_key_exists('due_date', $validated)) {
             $todo->due_date = $validated['due_date'];
         }
-
-        // Status / Completion update
-        $statusUpdated = false;
-        $newStatus = null;
-        $isCompleted = false;
-
         if (isset($validated['status'])) {
-            $newStatus = $validated['status'];
-            $isCompleted = ($newStatus === 'completed');
-            $statusUpdated = true;
+            $todo->status = $validated['status'];
+            $todo->completed = ($validated['status'] === 'completed');
         } elseif (isset($validated['completed'])) {
-            $isCompleted = (bool) $validated['completed'];
-            $newStatus = $isCompleted ? 'completed' : 'pending';
-            $statusUpdated = true;
+            $todo->completed = (bool) $validated['completed'];
+            $todo->status = $todo->completed ? 'completed' : 'pending';
         }
-
-        if ($statusUpdated) {
-            if (!$isAdmin) {
-                // Update pivot status for this user
-                $userId = (int) $authUser->id;
-                $previousPivot = DB::table('todo_user')->where('todo_id', $todo->id)->where('user_id', $userId)->first();
-                $prevStatus = $previousPivot ? strtolower($previousPivot->status ?: ($previousPivot->completed ? 'completed' : 'pending')) : null;
-
-                DB::table('todo_user')->updateOrInsert(
-                    ['todo_id' => $todo->id, 'user_id' => $userId],
-                    ['status' => $newStatus, 'completed' => $isCompleted, 'updated_at' => now()]
-                );
-                $this->recordStatusChange($todo, $userId, $prevStatus ?? 'pending', $newStatus);
-                $this->refreshAggregateStatus($todo);
-            } else {
-                $todo->status = $newStatus;
-                $todo->completed = $isCompleted;
-                DB::table('todo_user')->where('todo_id', $todo->id)->update([
-                    'status' => $newStatus,
-                    'completed' => $isCompleted,
-                    'updated_at' => now(),
-                ]);
-            }
-        }
-
-        // Assignees can only be changed by admin
-        if ($isAdmin && isset($validated['user_ids'])) {
+        if (isset($validated['user_ids'])) {
             $todo->users()->sync($validated['user_ids']);
             $todo->user_id = !empty($validated['user_ids']) ? $validated['user_ids'][0] : null;
-            $this->recordAssignmentChanges($todo, $previousUserIds, $validated['user_ids']);
+            $this->recordAssignmentChanges(
+                $todo,
+                $previousUserIds,
+                $validated['user_ids'],
+                $this->assignmentHandoff($todo, $previousUserIds, $validated['user_ids'])
+            );
         }
-
         $todo->save();
 
         $todo->load(['user:id,name,email', 'users:id,name,email,role']);
@@ -577,7 +598,12 @@ class TodoController extends Controller
                 ];
             }
             $todo->users()->sync($syncData);
-            $this->recordAssignmentChanges($todo, $previousUserIds, $validated['user_ids']);
+            $this->recordAssignmentChanges(
+                $todo,
+                $previousUserIds,
+                $validated['user_ids'],
+                $this->assignmentHandoff($todo, $previousUserIds, $validated['user_ids'])
+            );
             $this->refreshAggregateStatus($todo);
         });
 
@@ -625,11 +651,21 @@ class TodoController extends Controller
      */
     public function setUserAssignment(Request $request, $id, $userId)
     {
-        $this->requireAdmin();
         $validated = $request->validate([
             'assigned' => 'required|boolean',
         ]);
         $todo = Todo::findOrFail($id);
+        $actor = $request->user();
+        if (!$this->isAdmin()) {
+            abort_unless((int) $actor->id === (int) $userId, 403);
+
+            $isAssigned = DB::table('todo_user')
+                ->where('todo_id', $todo->id)
+                ->where('user_id', $actor->id)
+                ->exists();
+            abort_unless($isAssigned || (int) $todo->user_id === (int) $actor->id, 403);
+        }
+
         $user = User::findOrFail($userId);
         $assigned = (bool) $validated['assigned'];
 
@@ -916,9 +952,11 @@ class TodoController extends Controller
             if (!$isAssigned) {
                 return response()->json(['status' => 'error', 'message' => 'History is available only for tasks assigned to the selected user.'], 403);
             }
+            $historyUserId = $selectedUserId;
         } else {
             $isAssigned = $todo->users->contains('id', $authUser->id)
                 || (int) $todo->user_id === (int) $authUser->id;
+            $historyUserId = (int) $authUser->id;
         }
         $wasAffected = TodoHistory::where('todo_id', $todo->id)
             ->where('affected_user_id', $authUser->id)
@@ -929,6 +967,7 @@ class TodoController extends Controller
         }
 
         $history = $todo->histories()
+            ->where('affected_user_id', $historyUserId)
             ->orderBy('created_at')
             ->orderBy('id')
             ->get()
@@ -940,13 +979,11 @@ class TodoController extends Controller
                 'affected_user_name' => $entry->affected_user_name,
                 'from_value' => $entry->from_value,
                 'to_value' => $entry->to_value,
+                'from_user_name' => $isAdmin ? $entry->from_user_name : null,
+                'to_user_name' => $isAdmin ? $entry->to_user_name : null,
                 'cycle_id' => $entry->cycle_id,
                 'created_at' => $entry->created_at?->toISOString(),
             ]);
-
-        if (!$isAdmin) {
-            $history = $history->where('affected_user_id', $authUser->id)->values();
-        }
 
         return response()->json([
             'status' => 'success',
@@ -1021,7 +1058,10 @@ class TodoController extends Controller
                 'updated_at' => now(),
             ]);
 
-            $this->recordAssignmentChanges($todo, [$actor->id], [$target->id]);
+            $this->recordAssignmentChanges($todo, [$actor->id], [$target->id], [
+                'from_user_name' => $actor->name,
+                'to_user_name' => $target->name,
+            ]);
 
             $remainingAssignments = DB::table('todo_user')->where('todo_id', $todo->id)->get();
             $todo->user_id = $remainingAssignments->first()?->user_id;
@@ -1052,7 +1092,6 @@ class TodoController extends Controller
     public function destroy(Request $request, $id)
     {
         $todo = Todo::with('users')->findOrFail($id);
-
         $authUser = auth()->user();
         $isAdmin = $this->isAdmin();
 
@@ -1065,6 +1104,13 @@ class TodoController extends Controller
         if (!$isAdmin && $targetUserId !== (int) $authUser->id) {
             abort(403);
         }
+
+        // if ($this->hasIncompleteAssignments($todo)) {
+        //     return response()->json([
+        //         'status' => 'error',
+        //         'message' => 'This task is in progress and cannot be deleted until it is completed.',
+        //     ], 409);
+        // }
 
         if ($targetUserId) {
             $detachedUser = $todo->users->firstWhere('id', $targetUserId);

@@ -549,7 +549,7 @@
                             <input
                                 v-model="formData.first_name"
                                 type="text"
-                                maxlength="255"
+                                maxlength="100"
                                 placeholder="Enter first name"
                                 class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-[#0A3161] placeholder-[#0A3161]/40 focus:outline-none focus:ring-2 focus:ring-[#0A3161]/25 focus:border-[#0A3161] transition-all"
                             >
@@ -559,7 +559,7 @@
                             <input
                                 v-model="formData.last_name"
                                 type="text"
-                                maxlength="255"
+                                maxlength="100"
                                 placeholder="Enter last name"
                                 class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-[#0A3161] placeholder-[#0A3161]/40 focus:outline-none focus:ring-2 focus:ring-[#0A3161]/25 focus:border-[#0A3161] transition-all"
                             >
@@ -582,6 +582,7 @@
                             <input
                                 v-model="formData.email"
                                 type="email"
+                                maxlength="100"
                                 placeholder="Enter email address"
                                 :class="[
                                     'w-full px-3.5 py-2.5 bg-gray-50 border rounded-xl text-[#0A3161] transition-all',
@@ -620,7 +621,10 @@
                                 <!-- Phone Input attached directly on right side -->
                                 <input
                                     v-model="formData.phone"
-                                    type="text"
+                                    @input="formData.phone = formData.phone.replace(/\D/g, '').slice(0, 11)"
+                                    type="tel"
+                                    inputmode="numeric"
+                                    maxlength="11"
                                     placeholder="555-0123"
                                     class="w-full px-3 py-2.5 bg-transparent text-[#0A3161] placeholder-[#0A3161]/40 outline-none text-xs sm:text-sm"
                                 >
@@ -631,13 +635,14 @@
                     <!-- Row 3: Date of Birth & Address -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label class="block font-semibold text-[#0A3161] mb-1">Date of Birth</label>
+                            <label class="block font-semibold text-[#0A3161] mb-1">Date of Birth {{ isEditing ? '' : '*' }}</label>
                             <input
                                 v-model="formData.dob"
                                 type="date"
                                 :max="maxDob"
                                 class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-[#0A3161] focus:outline-none focus:ring-2 focus:ring-[#0A3161]/25 focus:border-[#0A3161] transition-all"
                             >
+                            <p v-if="formErrors.dob" class="mt-1 text-[11px] font-semibold text-[#B31942]">{{ formErrors.dob }}</p>
                         </div>
                         <div>
                             <label class="block font-semibold text-[#0A3161] mb-1">Address</label>
@@ -1126,6 +1131,7 @@ let profilePhotoPreviewUrl = null;
 const isCheckingDomain = ref(false);
 
 const now = new Date();
+now.setFullYear(now.getFullYear() - 18);
 const maxDob = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
 // Custom Delete Confirmation Modal State
@@ -1252,6 +1258,16 @@ async function submitUserForm() {
     }
     if (/^[0-9]/.test(ln)) {
         layoutRef.value?.triggerToast('Last name cannot start with a number');
+        return;
+    }
+    if (!isEditing.value && !formData.value.dob) {
+        formErrors.value.dob = 'Date of birth is required';
+        layoutRef.value?.triggerToast('Date of birth is required');
+        return;
+    }
+    if (formData.value.dob && formData.value.dob > maxDob) {
+        formErrors.value.dob = 'Users must be at least 18 years old';
+        layoutRef.value?.triggerToast(formErrors.value.dob);
         return;
     }
     if (formData.value.pincode && formData.value.pincode.trim()) {

@@ -7,7 +7,7 @@ class VerifyMobileRegistrationRequest extends ApiFormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'email'],
+            'email' => ['required', 'email', 'max:100'],
             'otp' => ['required', 'digits:6'],
             'device_name' => ['nullable', 'string', 'max:100'],
         ];

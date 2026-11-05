@@ -163,14 +163,14 @@
                     </button>
 
                     <!-- Sign Up Link -->
-                    <div class="text-center pt-2">
+                    <!-- <div class="text-center pt-2">
                         <p class="text-xs text-gray-500 font-medium">
                             Don't have an account?
                             <Link href="/register" class="font-bold text-[#B31942] hover:underline ml-1 cursor-pointer">
                                 Sign up
                             </Link>
                         </p>
-                    </div>
+                    </div> -->
 
                 </form>
 

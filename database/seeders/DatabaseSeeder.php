@@ -19,7 +19,7 @@ class DatabaseSeeder extends Seeder
                 'name' => 'System Administrator',
                 'first_name' => 'System',
                 'last_name' => 'Administrator',
-                'password' => 'admin123',
+                'password' => 'admin@123',
                 'role' => 'admin',
                 'status' => 'active',
                 'phone' => '+1 (555) 019-2834',
@@ -27,6 +27,7 @@ class DatabaseSeeder extends Seeder
                 'country' => 'United States',
                 'service' => 'Executive Management',
                 'total_files' => 0,
+                'email_verified_at' => now(),
             ]
         ];
 

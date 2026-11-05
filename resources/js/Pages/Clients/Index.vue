@@ -226,7 +226,7 @@
 
                             <!-- Global Search Matching Details Section (Folders, Subfolders, Files) -->
                             <div
-                                v-if="searchQuery && (getMatchingFilesForUser(user).length > 0 || getMatchingFoldersForUser(user).length > 0)"
+                                v-if="searchQuery && (getMatchingFilesForUser(user).length > 0 || getMatchingFoldersForUser(user).length > 0 || getMatchingSubfoldersForUser(user).length > 0)"
                                 class="mt-3 pt-3 border-t border-gray-100/90 space-y-2.5 animate-in fade-in duration-150"
                                 @click.stop
                             >
@@ -240,8 +240,27 @@
                                         class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#EAF1F8] text-[#0A3161] hover:bg-[#0A3161] hover:text-white transition-colors cursor-pointer"
                                         title="Jump to this folder"
                                     >
-                                        <span>📁 {{ folder.name }}</span>
+                                        <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"></path>
+                                        </svg>
+                                        <span>{{ folder.name }}</span>
                                     </Link>
+                                </div>
+
+                                <div v-if="getMatchingSubfoldersForUser(user).length > 0" class="flex items-center space-x-1.5 flex-wrap gap-1 text-xs">
+                                    <span class="font-bold text-[#0A3161]">Matched Subfolders:</span>
+                                    <span
+                                        v-for="subfolder in getMatchingSubfoldersForUser(user)"
+                                        :key="subfolder.id"
+                                        class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#FDF0F3] text-[#B31942] border border-[#B31942]/20"
+                                        :title="`In ${subfolder.folder_name || 'folder'}`"
+                                    >
+                                        <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"></path>
+                                        </svg>
+                                        <span>{{ subfolder.name }}</span>
+                                        <span class="font-medium text-[10px]">· {{ subfolder.folder_name }}</span>
+                                    </span>
                                 </div>
 
                                 <!-- Matched Files List with Direct View Option -->
@@ -279,7 +298,7 @@
                                                         {{ file.name }}
                                                     </span>
                                                     <div class="text-[11px] text-[#0A3161] font-medium flex items-center space-x-1 truncate">
-                                                        <span>{{ getFolderName(user, file.folder_id) }}</span>
+                                                        <span>{{ file.folder_name || getFolderName(user, file.folder_id) }}</span>
                                                         <template v-if="file.subFolder">
                                                             <span class="text-gray-400">></span>
                                                             <span class="font-bold">{{ file.subFolder }}</span>
@@ -547,6 +566,21 @@
                                             <p v-if="task.due_date" class="mt-1 text-[11px] font-semibold text-[#B31942]">
                                                 Due {{ task.due_date }}
                                             </p>
+                                            <div v-if="getTaskAssignedUsers(task).length" class="mt-1.5 flex flex-wrap items-center gap-1">
+                                                <span class="text-[10px] font-semibold text-[#0A3161]/60">Assigned:</span>
+                                                <span
+                                                    v-for="assignee in getTaskAssignedUsers(task)"
+                                                    :key="assignee.id"
+                                                    :class="[
+                                                        'rounded-full border px-2 py-0.5 text-[10px] font-bold',
+                                                        Number(selectedUser?.id) === Number(assignee.id)
+                                                            ? 'border-[#0A3161]/30 bg-[#EAF1F8] text-[#0A3161]'
+                                                            : 'border-gray-200 bg-gray-50 text-[#0A3161]/70'
+                                                    ]"
+                                                >
+                                                    {{ assignee.name }}
+                                                </span>
+                                            </div>
                                         </div>
                                     </div>
 
@@ -1138,7 +1172,10 @@
                         </div>
                         <div class="min-w-0 pt-0.5">
                             <h3 class="text-base font-extrabold text-[#0A3161] sm:text-lg">Task activity</h3>
-                            <p class="mt-0.5 truncate text-sm text-slate-500">{{ taskHistoryTitle }}</p>
+                            <p class="mt-0.5 truncate text-sm text-slate-500">
+                                {{ taskHistoryTitle }}
+                                <span v-if="selectedUser" class="ml-1 font-semibold text-[#0A3161]">· {{ selectedUser.name }}</span>
+                            </p>
                         </div>
                     </div>
                     <button type="button" @click="showTaskHistory = false" class="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-[#B31942]" aria-label="Close task history">
@@ -1279,6 +1316,9 @@ async function openTaskHistory(task) {
 function formatHistoryEntry(entry) {
     const user = entry.affected_user_name || 'a user';
     const status = (value) => (value || '').replace('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+    if (entry.event_type === 'assigned' && entry.from_user_name && entry.to_user_name) {
+        return `Task reassigned from ${entry.from_user_name} to ${entry.to_user_name}`;
+    }
     if (entry.event_type === 'assigned') return `${user} was assigned to this task`;
     if (entry.event_type === 'unassigned') return `${user} was unassigned from this task`;
     return `${user}'s status changed from ${status(entry.from_value)} to ${status(entry.to_value)}`;
@@ -1325,14 +1365,18 @@ function mapUserRecord(u) {
         created_at: u.created_at,
         updated_at: u.updated_at,
         folders: Array.isArray(u.folders) ? u.folders : [],
+        subfolders: Array.isArray(u.subfolders) ? u.subfolders : [],
         files: Array.isArray(u.files) ? u.files.map(f => ({
             id: f.id,
             folder_id: f.folder_id,
+            folder_name: f.folder_name || '',
             name: f.name,
             subFolder: f.subFolder ?? f.sub_folder ?? '',
+            folder_name: f.folder_name || '',
             type: f.type || 'doc',
             size: f.size || '512 KB',
             uploadedAt: f.uploadedAt || '',
+            adminNote: f.admin_note || '',
             url: f.url || '',
         })) : [],
     };
@@ -1549,7 +1593,8 @@ function userMatchesQuery(u, q) {
     if (Array.isArray(u.files) && u.files.some(f =>
         (f.name && f.name.toLowerCase().includes(lowerQ)) ||
         (f.subFolder && f.subFolder.toLowerCase().includes(lowerQ)) ||
-        (f.type && f.type.toLowerCase().includes(lowerQ))
+        (f.type && f.type.toLowerCase().includes(lowerQ)) ||
+        (f.adminNote && f.adminNote.toLowerCase().includes(lowerQ))
     )) {
         return true;
     }
@@ -1571,6 +1616,12 @@ function getMatchingFilesForUser(user, q = searchQuery.value) {
         (f.subFolder && f.subFolder.toLowerCase().includes(lowerQ)) ||
         (f.type && f.type.toLowerCase().includes(lowerQ))
     );
+}
+
+function getMatchingSubfoldersForUser(user, q = searchQuery.value) {
+    if (!user || !Array.isArray(user.subfolders) || !q || !q.trim()) return [];
+    const lowerQ = q.toLowerCase().trim();
+    return user.subfolders.filter(subfolder => subfolder.name?.toLowerCase().includes(lowerQ));
 }
 
 function getFolderName(user, folderId) {
@@ -2283,7 +2334,7 @@ async function deleteTask(task) {
         }
     } catch (err) {
         console.error('Failed to delete task:', err);
-        layoutRef.value?.triggerToast('Failed to delete task');
+        layoutRef.value?.triggerToast(err.response?.data?.message || 'Failed to delete task');
     } finally {
         updatingTaskIds.value.delete(task.id);
     }

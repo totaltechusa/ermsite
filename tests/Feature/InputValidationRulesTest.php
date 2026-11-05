@@ -37,6 +37,45 @@ class InputValidationRulesTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('last_name');
     }
 
+    public function test_registration_rejects_birthdates_under_18_and_missing_birthdate(): void
+    {
+        $registration = [
+            'first_name' => 'Taylor',
+            'last_name' => 'Morgan',
+            'email' => 'adult-check@gmail.com',
+            'password' => 'StrongPassword123!',
+            'password_confirmation' => 'StrongPassword123!',
+        ];
+
+        $this->postJson('/register', $registration)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('dob');
+
+        $this->postJson('/register', $registration + [
+            'dob' => now()->subYears(18)->addDay()->toDateString(),
+        ])->assertUnprocessable()->assertJsonValidationErrors('dob');
+    }
+
+    public function test_underage_users_cannot_log_in_through_the_web_or_mobile_api(): void
+    {
+        $underageUser = User::factory()->create([
+            'email' => 'underage@gmail.com',
+            'password' => Hash::make('ValidPassword123!'),
+            'dob' => now()->subYears(18)->addDay()->toDateString(),
+        ]);
+
+        $this->post('/login', [
+            'email' => $underageUser->email,
+            'password' => 'ValidPassword123!',
+        ])->assertSessionHasErrors('email');
+
+        $this->postJson('/api/v1/auth/login', [
+            'email' => $underageUser->email,
+            'password' => 'ValidPassword123!',
+        ])->assertForbidden()
+            ->assertJsonPath('message', 'You must be at least 18 years old to log in.');
+    }
+
     public function test_user_api_rejects_first_and_last_names_starting_with_numbers(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']));
@@ -59,6 +98,53 @@ class InputValidationRulesTest extends TestCase
             'last_name' => 'Morgan',
             'email' => $user->email,
         ])->assertUnprocessable()->assertJsonValidationErrors('first_name');
+    }
+
+    public function test_user_details_respect_name_email_phone_and_pincode_limits(): void
+    {
+        Mail::fake();
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        $this->postJson('/api/users', [
+            'first_name' => str_repeat('T', 101),
+            'last_name' => 'Morgan',
+            'email' => 'first-limit@example.test',
+        ])->assertUnprocessable()->assertJsonValidationErrors('first_name');
+
+        $this->postJson('/api/users', [
+            'first_name' => 'Taylor',
+            'last_name' => 'Morgan',
+            'email' => str_repeat('a', 90) . '@example.test',
+        ])->assertUnprocessable()->assertJsonValidationErrors('email');
+
+        $this->postJson('/api/users', [
+            'first_name' => 'Taylor',
+            'last_name' => 'Morgan',
+            'email' => 'phone-limit@example.test',
+            'phone' => '123456789012',
+        ])->assertUnprocessable()->assertJsonValidationErrors('phone');
+
+        $this->postJson('/api/users', [
+            'first_name' => 'Taylor',
+            'last_name' => 'Morgan',
+            'email' => 'minor-user@gmail.com',
+            'dob' => now()->subYears(18)->addDay()->toDateString(),
+        ])->assertUnprocessable()->assertJsonValidationErrors('dob');
+
+        $this->postJson('/api/users', [
+            'first_name' => 'Taylor',
+            'last_name' => 'Morgan',
+            'email' => 'valid-limits@gmail.com',
+            'phone' => '(555) 123-4567',
+            'pincode' => 'ABC1234567',
+            'dob' => now()->subYears(18)->toDateString(),
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('users', [
+            'email' => 'valid-limits@gmail.com',
+            'phone' => '5551234567',
+            'pincode' => 'ABC1234567',
+        ]);
     }
 
     public function test_authenticated_profile_rejects_first_and_last_names_starting_with_numbers(): void
@@ -123,6 +209,7 @@ class InputValidationRulesTest extends TestCase
         'first_name' => 'Taylor',
         'last_name' => 'Morgan',
         'email' => 'new-user@gmail.com',
+        'dob' => now()->subYears(18)->toDateString(),
         'password' => 'weak',
         ])->assertCreated()
         ->assertJsonPath('password_setup_email_sent', true);

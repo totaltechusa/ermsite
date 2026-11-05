@@ -194,7 +194,7 @@ class AuthController extends Controller
         );
 
         Validator::make($registration, [
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'email', 'max:100', 'unique:users,email'],
         ], [
             'email.unique' => 'This email address is already registered. Please log in.',
         ])->validate();

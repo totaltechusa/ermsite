@@ -2,7 +2,7 @@
     <AppLayout ref="layoutRef">
         <div class="space-y-6">
             <!-- Card 1: Statistics Section -->
-            <section class="dashboard-card p-5 sm:p-6 bg-white border border-gray-200/90 rounded-2xl shadow-2xs">
+            <section class="dashboard-card p-5 sm:p-6 bg-white border border-[#0A3161]/15 rounded-2xl shadow-2xs">
               
                 <!-- Timeframe Filter Buttons -->
                 <div class="flex flex-wrap gap-2 mb-5">
@@ -14,7 +14,7 @@
                             'px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer',
                             activeTimeframe === tf.id
                                 ? 'bg-[#0A3161] text-white shadow-xs font-bold'
-                                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                : 'bg-[#EAF1F8] text-[#0A3161] hover:bg-[#EAF1F8]/80'
                         ]"
                     >
                         {{ tf.label }}
@@ -26,16 +26,18 @@
                         From date
                         <input
                             v-model="fromDate"
+                            @change="markCustomDateRange"
                             type="date"
-                            class="mt-1 block rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-[#0A3161] focus:border-[#0A3161] focus:outline-none focus:ring-2 focus:ring-[#0A3161]/20"
+                            class="mt-1 block rounded-lg border border-[#0A3161]/20 bg-white px-3 py-2 text-sm text-[#0A3161] focus:border-[#0A3161] focus:outline-none focus:ring-2 focus:ring-[#0A3161]/20"
                         >
                     </label>
                     <label class="text-xs font-semibold text-[#0A3161]">
                         To date
                         <input
                             v-model="toDate"
+                            @change="markCustomDateRange"
                             type="date"
-                            class="mt-1 block rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-[#0A3161] focus:border-[#0A3161] focus:outline-none focus:ring-2 focus:ring-[#0A3161]/20"
+                            class="mt-1 block rounded-lg border border-[#0A3161]/20 bg-white px-3 py-2 text-sm text-[#0A3161] focus:border-[#0A3161] focus:outline-none focus:ring-2 focus:ring-[#0A3161]/20"
                         >
                     </label>
                     <button
@@ -54,11 +56,11 @@
                 <!-- Statistics KPI Grid (4 Columns to eliminate whitespace) -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <!-- 1. Total / New Users -->
-                    <div class="stat-box p-4 bg-gray-50/80 hover:bg-white border border-gray-200/80 hover:border-[#0A3161]/30 rounded-xl transition-all shadow-2xs flex items-center justify-between">
+                    <div class="stat-box p-4 bg-[#EAF1F8]/50 hover:bg-white border border-[#0A3161]/15 hover:border-[#0A3161]/30 rounded-xl transition-all shadow-2xs flex items-center justify-between">
                         <div>
-                            <div class="text-xs font-bold text-gray-500 uppercase tracking-wider">Users in period</div>
+                            <div class="text-xs font-bold text-[#0A3161]/70 uppercase tracking-wider">Users in period</div>
                             <div class="text-2xl sm:text-3xl font-extrabold text-[#0A3161] mt-1">{{ currentStats.newUsers }}</div>
-                            <div class="text-[11px] font-medium text-gray-500 mt-0.5">All active users: <span class="font-bold text-[#0A3161]">{{ totalUsersCount }}</span></div>
+                            <div class="text-[11px] font-medium text-[#0A3161]/70 mt-0.5">All active users: <span class="font-bold text-[#0A3161]">{{ totalUsersCount }}</span></div>
                         </div>
                         <div class="w-11 h-11 rounded-xl bg-[#0A3161]/10 flex items-center justify-center text-[#0A3161] shrink-0">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -68,11 +70,11 @@
                     </div>
 
                     <!-- 2. Total File Uploaded -->
-                    <div class="stat-box p-4 bg-gray-50/80 hover:bg-white border border-gray-200/80 hover:border-[#B31942]/30 rounded-xl transition-all shadow-2xs flex items-center justify-between">
+                    <div class="stat-box p-4 bg-[#EAF1F8]/50 hover:bg-white border border-[#0A3161]/15 hover:border-[#B31942]/30 rounded-xl transition-all shadow-2xs flex items-center justify-between">
                         <div>
-                            <div class="text-xs font-bold text-gray-500 uppercase tracking-wider">Files in period</div>
+                            <div class="text-xs font-bold text-[#0A3161]/70 uppercase tracking-wider">Files in period</div>
                             <div class="text-2xl sm:text-3xl font-extrabold text-[#0A3161] mt-1">{{ currentStats.files }}</div>
-                            <div class="text-[11px] font-medium text-gray-500 mt-0.5">All files in system: <span class="font-bold text-[#0A3161]">{{ totalFilesCount }}</span></div>
+                            <div class="text-[11px] font-medium text-[#0A3161]/70 mt-0.5">All files in system: <span class="font-bold text-[#0A3161]">{{ totalFilesCount }}</span></div>
                         </div>
                         <div class="w-11 h-11 rounded-xl bg-[#B31942]/10 flex items-center justify-center text-[#B31942] shrink-0">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -87,7 +89,7 @@
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
                 <!-- 1. Recent Users Card -->
-                <section class="dashboard-card p-5 sm:p-6 bg-white border border-gray-200/90 rounded-2xl shadow-2xs flex flex-col">
+                <section class="dashboard-card p-5 sm:p-6 bg-white border border-[#0A3161]/15 rounded-2xl shadow-2xs flex flex-col">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center space-x-2">
                             <h2 class="text-xl font-extrabold tracking-tight text-[#B31942]">Recent Users</h2>
@@ -112,7 +114,7 @@
                             v-model="userSearchQuery"
                             type="text"
                             placeholder="Search recent user"
-                            class="w-full pl-10 pr-4 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-full text-[#0A3161] placeholder-[#0A3161]/40 focus:outline-none focus:ring-2 focus:ring-[#0A3161]/30 focus:border-[#0A3161] transition-all"
+                            class="w-full pl-10 pr-4 py-2.5 text-sm bg-[#EAF1F8]/60 border border-[#0A3161]/20 rounded-full text-[#0A3161] placeholder-[#0A3161]/40 focus:outline-none focus:ring-2 focus:ring-[#0A3161]/30 focus:border-[#0A3161] transition-all"
                         >
                     </div>
 
@@ -121,13 +123,13 @@
                         <div
                             v-for="user in filteredRecentUsers"
                             :key="user.id || user.email"
-                            class="item-box p-3 sm:p-3.5 bg-gray-50 hover:bg-gray-100/70 border border-gray-200/80 rounded-xl flex items-center justify-between transition-colors"
+                            class="item-box p-3 sm:p-3.5 bg-[#EAF1F8]/40 hover:bg-[#EAF1F8] border border-[#0A3161]/15 rounded-xl flex items-center justify-between transition-colors"
                         >
                             <div class="flex items-center space-x-3 min-w-0">
                                 <img
                                     :src="user.profile_photo_url || '/user-placeholder.svg'"
                                     :alt="`${user.name || 'User'} profile photo`"
-                                    class="w-10 h-10 rounded-full object-cover shrink-0 border border-gray-200 shadow-2xs"
+                                    class="w-10 h-10 rounded-full object-cover shrink-0 border border-[#0A3161]/20 shadow-2xs"
                                 >
                                 <div class="min-w-0">
                                     <div class="flex items-center space-x-2">
@@ -152,20 +154,20 @@
                 </section>
 
                 <!-- 3. New uploads Card -->
-                <section class="dashboard-card p-5 sm:p-6 bg-white border border-gray-200/90 rounded-2xl shadow-2xs flex flex-col">
+                <section class="dashboard-card p-5 sm:p-6 bg-white border border-[#0A3161]/15 rounded-2xl shadow-2xs flex flex-col">
                     <h2 class="text-xl font-extrabold tracking-tight text-[#B31942] mb-4">New uploads</h2>
 
                     <div class="space-y-3">
                         <div
                             v-for="item in newUploads"
                             :key="item.id"
-                            class="p-3.5 bg-gray-50 hover:bg-gray-100/70 border border-gray-200/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
+                            class="p-3.5 bg-[#EAF1F8]/40 hover:bg-[#EAF1F8] border border-[#0A3161]/15 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
                         >
                             <div>
                                 <div class="flex items-center space-x-2">
-                                    <div class="text-sm font-bold text-[#B31942]">{{ item.title }}</div>
                                     <!-- Pending / Read Badge (Pending if not read by admin) -->
-                                    <span
+                                    <div class="text-sm font-bold text-[#B31942]">{{ item.title }}</div>
+                                    <!-- <span
                                         :class="[
                                             'px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider',
                                             item.done
@@ -174,11 +176,11 @@
                                         ]"
                                     >
                                         {{ item.done ? 'Read' : 'Pending' }}
-                                    </span>
+                                    </span> -->
                                 </div>
                                 <div class="text-xs text-[#0A3161]/70 mt-0.5">{{ item.date }}</div>
                             </div>
-                            <div class="flex items-center justify-between sm:justify-end sm:space-x-4">
+                            <!-- <div class="flex items-center justify-between sm:justify-end sm:space-x-4">
                                 <span class="text-xs text-[#0A3161]/70">Uploaded by: {{ item.uploadedBy }}</span>
                                 <button
                                     @click="toggleUploadDone(item)"
@@ -204,7 +206,7 @@
                                         {{ item.done ? 'Done ✓' : 'Mark as done' }}
                                     </span>
                                 </button>
-                            </div>
+                            </div> -->
                         </div>
                         <div v-if="newUploads.length === 0" class="py-8 text-center text-sm text-[#0A3161]/50">
                             No files have been uploaded yet.
@@ -213,7 +215,7 @@
                 </section>
 
                 <!-- 4. To-do List Card -->
-                <section class="dashboard-card p-5 sm:p-6 bg-white border border-gray-200/90 rounded-2xl shadow-2xs flex flex-col">
+                <section class="dashboard-card p-5 sm:p-6 bg-white border border-[#0A3161]/15 rounded-2xl shadow-2xs flex flex-col">
                     <div class="flex items-center justify-between mb-4">
                         <div>
                             <h2 class="text-xl font-extrabold tracking-tight text-[#B31942]">To-do List</h2>
@@ -235,15 +237,15 @@
                         <div
                             v-for="(todo, i) in activeTodoList"
                             :key="todo.id || i"
-                            class="p-3 bg-gray-50 hover:bg-gray-100/70 border border-gray-200/80 rounded-xl flex items-center justify-between transition-colors group"
+                            class="p-3 bg-[#EAF1F8]/40 hover:bg-[#EAF1F8] border border-[#0A3161]/15 rounded-xl flex items-center justify-between transition-colors group"
                         >
                             <div class="flex items-center space-x-2.5 min-w-0 mr-2">
-                                <input
+                                <!-- <input
                                     type="checkbox"
                                     :checked="todo.completed"
                                     @change="toggleDashboardTodo(todo)"
                                     class="w-4 h-4 text-[#0A3161] rounded-sm focus:ring-[#0A3161] cursor-pointer shrink-0"
-                                >
+                                > -->
                                 <div class="min-w-0">
                                     <span :class="[todo.completed ? 'line-through text-[#0A3161]/40' : 'text-[#0A3161]', 'text-sm font-semibold truncate']">
                                         {{ todo.text }}
@@ -269,12 +271,12 @@
                             No tasks assigned right now.
                         </div>
                     </div>
-                    <div v-if="userTodosPagination?.total > 0" class="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-[#0A3161]/70">
+                    <div v-if="userTodosPagination?.total > 0" class="mt-3 pt-3 border-t border-[#0A3161]/10 flex items-center justify-between text-xs text-[#0A3161]/70">
                         <span>Showing {{ userTodosPagination.from }}-{{ userTodosPagination.to }} of {{ userTodosPagination.total }} tasks</span>
                         <div class="flex items-center gap-2">
-                            <button type="button" :disabled="userTodosPagination.current_page <= 1" @click="loadDashboardTodos(userTodosPagination.current_page - 1)" class="px-2 py-1 rounded border disabled:opacity-40">Previous</button>
-                            <span>{{ userTodosPagination.current_page }} / {{ userTodosPagination.last_page }}</span>
-                            <button type="button" :disabled="userTodosPagination.current_page >= userTodosPagination.last_page" @click="loadDashboardTodos(userTodosPagination.current_page + 1)" class="px-2 py-1 rounded border disabled:opacity-40">Next</button>
+                            <button type="button" :disabled="userTodosPagination.current_page <= 1" @click="loadDashboardTodos(userTodosPagination.current_page - 1)" class="px-2 py-1 rounded border border-[#0A3161]/20 hover:bg-[#EAF1F8] disabled:opacity-40 font-bold">Previous</button>
+                            <span class="font-bold text-[#0A3161]">{{ userTodosPagination.current_page }} / {{ userTodosPagination.last_page }}</span>
+                            <button type="button" :disabled="userTodosPagination.current_page >= userTodosPagination.last_page" @click="loadDashboardTodos(userTodosPagination.current_page + 1)" class="px-2 py-1 rounded border border-[#0A3161]/20 hover:bg-[#EAF1F8] disabled:opacity-40 font-bold">Next</button>
                         </div>
                     </div>
                 </section>
@@ -341,8 +343,22 @@ const timeframes = [
     { id: 'alltime', label: 'All Time' },
 ];
 const activeTimeframe = ref('7days');
-const fromDate = ref('');
-const toDate = ref('');
+function getDateRange(days) {
+    const end = new Date();
+    const start = new Date(end);
+    start.setDate(start.getDate() - days + 1);
+    const toInputDate = date => {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    };
+
+    return { from: toInputDate(start), to: toInputDate(end) };
+}
+const initialDateRange = getDateRange(7);
+const fromDate = ref(initialDateRange.from);
+const toDate = ref(initialDateRange.to);
 const dateRangeError = ref('');
 const isLoadingDashboard = ref(false);
 const dashboardStats = ref({ ...(props.timeframeStats?.['7days'] || props.liveStats || {}) });
@@ -372,8 +388,22 @@ async function loadAdminDashboard(params = { period: activeTimeframe.value }) {
 
 function selectTimeframe(period) {
     activeTimeframe.value = period;
+    if (period === 'alltime') {
+        fromDate.value = '';
+        toDate.value = '';
+    } else {
+        const days = Number.parseInt(period, 10);
+        const dateRange = getDateRange(days);
+        fromDate.value = dateRange.from;
+        toDate.value = dateRange.to;
+    }
     dateRangeError.value = '';
     loadAdminDashboard({ period });
+}
+
+function markCustomDateRange() {
+    activeTimeframe.value = 'custom';
+    dateRangeError.value = '';
 }
 
 function applyCustomDateRange() {

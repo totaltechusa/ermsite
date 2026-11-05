@@ -109,6 +109,7 @@
                                 <span>
                                     Search results for "<strong>{{ searchQuery }}</strong>":
                                     <span class="font-bold">{{ filteredFolders.length }}</span> folder(s),
+                                    <span class="font-bold">{{ globalMatchingSubfolders.length }}</span> subfolder(s),
                                     <span class="font-bold">{{ matchingFilesList.length }}</span> file(s)
                                 </span>
                             </div>
@@ -1912,7 +1913,7 @@ async function loadFoldersAndFilesFromDb({ folderPage = 1, folderId = null, file
             per_page: foldersPerPage.value,
             file_page: filePage,
             file_per_page: filesPerPage.value,
-            folder_search: searchQuery.value.trim(),
+            folder_search: folderId ? '' : searchQuery.value.trim(),
         };
         if (folderId) {
             params.folder_id = folderId;
@@ -1947,8 +1948,12 @@ async function loadFoldersAndFilesFromDb({ folderPage = 1, folderId = null, file
                 filesPagination.value = res.data.filesPagination;
                 filesCurrentPage.value = res.data.filesPagination.current_page;
             }
-            if (Array.isArray(res.data.subFolders)) {
+            if (folderId && Number(activeFolder.value?.id) === Number(folderId) && Array.isArray(res.data.subFolders)) {
                 customSubFolders.value = [...res.data.subFolders];
+            }
+            if (!folderId) {
+                globalMatchingFiles.value = Array.isArray(res.data.matchingFiles) ? res.data.matchingFiles : [];
+                globalMatchingSubfolders.value = Array.isArray(res.data.matchingSubfolders) ? res.data.matchingSubfolders : [];
             }
         }
     } catch (e) {
@@ -1985,6 +1990,8 @@ onMounted(async () => {
 const searchQuery = ref('');
 const fileSearchQuery = ref('');
 const activeFolder = ref(null);
+const globalMatchingFiles = ref([]);
+const globalMatchingSubfolders = ref([]);
 const activeMenuFolderId = ref(null);
 const activeSubFolderFilter = ref('all');
 
@@ -2040,51 +2047,31 @@ function folderMatchesQuery(folder, q) {
 // Returns the count of matching files in a folder for the query
 function getFolderMatchingCount(folder, q = searchQuery.value) {
     if (!folder || !q || !q.trim()) return 0;
-    const files = getFilesForFolder(folder);
-    return files.filter(f => fileMatchesQuery(f, q.trim())).length;
+    return globalMatchingFiles.value.filter(file =>
+        Number(file.folder_id) === Number(folder.id)
+        && fileMatchesQuery(file, q.trim())
+    ).length;
 }
 
 // Returns matching subfolder names in a folder for the query
 function getFolderMatchingSubfolders(folder, q = searchQuery.value) {
     if (!folder || !q || !q.trim()) return [];
     const lowerQ = q.toLowerCase().trim();
-    const subs = new Set();
-    const files = getFilesForFolder(folder);
-    files.forEach(f => {
-        if (f.subFolder && f.subFolder.toLowerCase().includes(lowerQ)) {
-            subs.add(f.subFolder);
-        }
-    });
-    return Array.from(subs);
+    return globalMatchingSubfolders.value
+        .filter(subfolder => Number(subfolder.folder_id) === Number(folder.id))
+        .map(subfolder => subfolder.name);
 }
 
 // Computed: Filtered folders list based on folder name, subfolder name, or file name
 const filteredFolders = computed(() => {
-    if (!searchQuery.value.trim()) return folders.value;
-    const q = searchQuery.value.toLowerCase().trim();
-    return folders.value.filter(folder => folderMatchesQuery(folder, q));
+    return folders.value;
 });
 
 // Computed: All matching files across all folders for the search query
 const matchingFilesList = computed(() => {
     if (!searchQuery.value.trim()) return [];
     const q = searchQuery.value.toLowerCase().trim();
-    const results = [];
-
-    folders.value.forEach(folder => {
-        const files = getFilesForFolder(folder);
-        files.forEach(file => {
-            if (fileMatchesQuery(file, q)) {
-                results.push({
-                    ...file,
-                    folderId: folder.id,
-                    folderName: folder.name,
-                });
-            }
-        });
-    });
-
-    return results;
+    return globalMatchingFiles.value.filter(file => fileMatchesQuery(file, q));
 });
 
 const currentFolderFiles = computed(() => {
@@ -2093,7 +2080,7 @@ const currentFolderFiles = computed(() => {
 });
 
 // Custom subfolders are stored by the API, including empty subfolders.
-const customSubFolders = ref(Array.isArray(props.initialSubFolders) ? [...props.initialSubFolders] : []);
+const customSubFolders = ref([]);
 
 async function createSubFolder(subName) {
     const trimmed = (subName || '').trim();
@@ -2148,34 +2135,27 @@ async function createSubFolderSubmit() {
     }
 }
 
-// Complete Subfolder List for Current User
+// Only show subfolders belonging to the currently open folder.
 const availableSubFolders = computed(() => {
     const subs = new Set();
     
-    // 1. Files in current active folder
     currentFolderFiles.value.forEach(f => {
         const sf = (f.subFolder || f.sub_folder || '').trim();
         if (sf) subs.add(sf);
     });
 
-    // 2. All files for current user across all folders
-    if (folderFilesMap.value) {
-        Object.values(folderFilesMap.value).forEach(list => {
-            if (Array.isArray(list)) {
-                list.forEach(f => {
-                    const sf = (f.subFolder || f.sub_folder || '').trim();
-                    if (sf) subs.add(sf);
-                });
-            }
-        });
-    }
-
-    // 3. User subfolders from database props & session/storage
     customSubFolders.value.forEach(s => {
         if (s && s.trim()) subs.add(s.trim());
     });
 
-    return Array.from(subs);
+    const query = fileSearchQuery.value.trim().toLowerCase();
+    if (!query) return Array.from(subs);
+
+    return Array.from(subs).filter(subfolder => subfolder.toLowerCase().includes(query)
+        || currentFolderFiles.value.some(file =>
+            (file.subFolder || file.sub_folder || '').trim().toLowerCase() === subfolder.toLowerCase()
+            && fileMatchesQuery(file, query)
+        ));
 });
 
 function getSubFolderFileCount(subName) {
@@ -2248,9 +2228,15 @@ const visibleFolderPages = computed(() => {
     return pages;
 });
 
+let folderSearchDebounceTimer = null;
 watch(searchQuery, () => {
     foldersCurrentPage.value = 1;
-    loadFoldersAndFilesFromDb({ folderPage: 1 });
+    clearTimeout(folderSearchDebounceTimer);
+    folderSearchDebounceTimer = setTimeout(() => {
+        if (!activeFolder.value) {
+            loadFoldersAndFilesFromDb({ folderPage: 1 });
+        }
+    }, 300);
 });
 
 // -------------------------------------------------------------
@@ -2291,8 +2277,30 @@ const visibleFilePages = computed(() => {
     return pages;
 });
 
-watch([fileSearchQuery, activeSubFolderFilter], () => {
+let fileSearchDebounceTimer = null;
+let skipNextFileSearchWatch = false;
+let skipNextSubfolderFilterWatch = false;
+watch(fileSearchQuery, () => {
+    if (skipNextFileSearchWatch) {
+        skipNextFileSearchWatch = false;
+        return;
+    }
+
     filesCurrentPage.value = 1;
+    clearTimeout(fileSearchDebounceTimer);
+    fileSearchDebounceTimer = setTimeout(() => {
+        if (activeFolder.value?.id) loadFolderFiles(1);
+    }, 300);
+});
+
+watch(activeSubFolderFilter, () => {
+    if (skipNextSubfolderFilterWatch) {
+        skipNextSubfolderFilterWatch = false;
+        return;
+    }
+
+    filesCurrentPage.value = 1;
+    clearTimeout(fileSearchDebounceTimer);
     if (activeFolder.value?.id) loadFolderFiles(1);
 });
 
@@ -2304,7 +2312,10 @@ function openFolder(folder) {
     activeMenuFolderId.value = null;
     activeFolder.value = folder;
     // Pass search query into opened folder view to pre-filter matching files
+    clearTimeout(fileSearchDebounceTimer);
+    skipNextFileSearchWatch = fileSearchQuery.value !== searchQuery.value;
     fileSearchQuery.value = searchQuery.value;
+    skipNextSubfolderFilterWatch = activeSubFolderFilter.value !== 'all';
     activeSubFolderFilter.value = 'all';
     customSubFolders.value = [];
     if (!folderFilesMap.value[folder.id]) {
@@ -3099,14 +3110,39 @@ async function printFile(file) {
     }
 }
 
-function copyFileLink(file) {
+async function copyFileLink(file) {
     activeShareMenuId.value = null;
     const url = getFileViewUrl(file);
-    navigator.clipboard.writeText(url).then(() => {
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(url);
+        } else {
+            throw new Error('Clipboard API is unavailable in this context.');
+        }
         layoutRef.value?.triggerToast('Link copied to clipboard!');
-    }).catch(() => {
+    } catch (clipboardError) {
+        const textArea = document.createElement('textarea');
+        textArea.value = url;
+        textArea.setAttribute('readonly', '');
+        textArea.style.position = 'fixed';
+        textArea.style.opacity = '0';
+        document.body.appendChild(textArea);
+        textArea.select();
+
+        let copied = false;
+        try {
+            copied = document.execCommand('copy');
+        } finally {
+            document.body.removeChild(textArea);
+        }
+
+        if (copied) {
+            layoutRef.value?.triggerToast('Link copied to clipboard!');
+            return;
+        }
+        console.error('Failed to copy file link:', clipboardError);
         layoutRef.value?.triggerToast('Could not copy link — please copy manually: ' + url);
-    });
+    }
 }
 
 function shareViaWhatsApp(file) {

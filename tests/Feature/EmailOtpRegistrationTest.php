@@ -22,6 +22,7 @@ class EmailOtpRegistrationTest extends TestCase
             'first_name' => 'Taylor',
             'last_name' => 'Morgan',
             'email' => 'taylor@gmail.com',
+            'dob' => now()->subYears(18)->toDateString(),
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
         ];
@@ -70,6 +71,7 @@ class EmailOtpRegistrationTest extends TestCase
             'first_name' => 'Taylor',
             'last_name' => 'Morgan',
             'email' => 'taylor@gmail.com',
+            'dob' => now()->subYears(18)->toDateString(),
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
         ]);
@@ -103,6 +105,7 @@ class EmailOtpRegistrationTest extends TestCase
             'first_name' => 'Taylor',
             'last_name' => 'Morgan',
             'email' => 'taylor@gmail.com',
+            'dob' => now()->subYears(18)->toDateString(),
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
         ])->assertRedirect('/register');
@@ -138,6 +141,7 @@ class EmailOtpRegistrationTest extends TestCase
             'first_name' => 'Taylor',
             'last_name' => 'Morgan',
             'email' => 'taylor@gmail.com',
+            'dob' => now()->subYears(18)->toDateString(),
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
         ])->assertRedirect('/register');
@@ -177,6 +181,7 @@ class EmailOtpRegistrationTest extends TestCase
             'first_name' => 'Taylor',
             'last_name' => 'Morgan',
             'email' => 'taylor@gmail.com',
+            'dob' => now()->subYears(18)->toDateString(),
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
         ])->assertRedirect('/register');
@@ -203,6 +208,7 @@ class EmailOtpRegistrationTest extends TestCase
             'first_name' => 'Taylor',
             'last_name' => 'Morgan',
             'email' => 'taylor@gmail.com',
+            'dob' => now()->subYears(18)->toDateString(),
             'country_code' => '+44',
             'phone' => '2071234567',
             'pincode' => 'AB123',

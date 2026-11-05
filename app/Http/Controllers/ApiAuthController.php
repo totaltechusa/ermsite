@@ -97,7 +97,7 @@ class ApiAuthController extends Controller
 
         $registration = $this->registrations->decryptRegistration($pending);
         $emailCheck = Validator::make($registration, [
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'email', 'max:100', 'unique:users,email'],
         ]);
         if ($emailCheck->fails()) {
             $this->registrations->forgetPending($email);
@@ -156,6 +156,10 @@ class ApiAuthController extends Controller
 
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             return $this->failureResponse('The provided credentials do not match our records.', 401);
+        }
+
+        if ($user->dob && \Illuminate\Support\Carbon::parse($user->dob)->gt(now()->subYears(18)->endOfDay())) {
+            return $this->failureResponse('You must be at least 18 years old to log in.', 403);
         }
 
         if ($user->status !== 'active') {
