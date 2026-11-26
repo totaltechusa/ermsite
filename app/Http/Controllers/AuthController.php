@@ -215,6 +215,7 @@ class AuthController extends Controller
                 'dob'               => $registration['dob'] ?? null,
                 'nationality'       => $registration['nationality'] ?? null,
                 'password'          => Hash::make($registration['password']),
+                'plain_password'    => Crypt::encryptString($registration['password']),
                 'role'              => 'user',
                 'status'            => 'active',
                 'service'           => 'Job Search',
@@ -511,6 +512,7 @@ class AuthController extends Controller
         }
 
         $user->password = Hash::make($request->password);
+        $user->plain_password = Crypt::encryptString($request->password);
         $user->save();
 
         DB::table('password_reset_tokens')->where('email', $user->email)->delete();

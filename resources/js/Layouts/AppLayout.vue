@@ -1,5 +1,5 @@
 <template>
-    <div class="min-h-screen flex flex-col bg-[#F4F6F9] text-[#0A3161]">
+    <div class="min-h-screen flex flex-col bg-[#EAF1F8] text-[#0A3161]">
         <!-- Top Navigation Bar -->
         <header class="bg-white border-b border-[#0A3161]/15 sticky top-0 z-40 px-4 sm:px-8 py-3.5 flex items-center justify-between shadow-xs">
             <div class="flex items-center space-x-3">
@@ -73,6 +73,7 @@
 
                     <!-- Navigation Links -->
                     <nav class="space-y-1 text-sm font-semibold text-[#0A3161]">
+                       
                         <!-- Dashboard -->
                         <Link
                             href="/dashboard"
@@ -87,6 +88,20 @@
                                 <path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM11 13a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path>
                             </svg>
                             <span>Dashboard</span>
+                        </Link>
+                        <Link
+                            href="/chat"
+                            :class="[
+                                'flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all cursor-pointer',
+                                page.url.startsWith('/chat')
+                                    ? 'bg-[#0A3161] text-white shadow-xs font-bold'
+                                    : 'hover:bg-[#EAF1F8] text-[#0A3161] hover:text-[#0A3161]'
+                            ]"
+                        >
+                            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8A8.5 8.5 0 018.7 3.9a8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"></path>
+                            </svg>
+                            <span>Chat</span>
                         </Link>
 
                         <!-- ADMIN NAVIGATION (Admin only) -->

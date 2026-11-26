@@ -1,3 +1,4 @@
+
 <template>
     <AppLayout ref="layoutRef">
         <div class="space-y-6">
@@ -427,6 +428,31 @@
                                 <span class="text-[#0A3161]/60 block font-medium">Last Login Date</span>
                                 <span class="font-bold text-[#0A3161] text-sm">{{ selectedUser.lastLogin || formatDate(selectedUser.last_login_at) }}</span>
                             </div>
+
+                            <!-- Admin-only: Password field -->
+                            <div v-if="selectedUser.plain_password" class="p-3 bg-[#FDF0F3] rounded-xl border border-[#B31942]/20 sm:col-span-2">
+                                <span class="text-[#B31942]/80 block font-medium text-xs mb-1.5">Login Password</span>
+                                <div class="flex items-center justify-between gap-2 bg-white border border-[#B31942]/15 rounded-lg px-3 py-2">
+                                    <span class="font-bold text-[#0A3161] text-sm font-mono tracking-widest select-all">
+                                        {{ selectedUser.plain_password }}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        @click="copyPassword(selectedUser.plain_password)"
+                                        class="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold text-[#0A3161] border border-[#0A3161]/20 px-2.5 py-1 rounded-lg hover:bg-[#EAF1F8] transition-colors cursor-pointer"
+                                        title="Copy password"
+                                    >
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                                        </svg>
+                                        Copy
+                                    </button>
+                                </div>
+                            </div>
+                            <div v-else class="p-3 bg-[#EAF1F8]/60 rounded-xl border border-[#0A3161]/10 sm:col-span-2">
+                                <span class="text-[#0A3161]/60 block font-medium text-xs">Login Password</span>
+                                <span class="text-[#0A3161]/40 text-xs italic">Not available — user set password via email link</span>
+                            </div>
                         </div>
 
                         <!-- ── User Folders & Subfolders Summary ─────────────────────────── -->
@@ -839,6 +865,36 @@ const usersCurrentPage = ref(usersPagination.value.current_page || 1);
 const usersPerPage = ref(usersPagination.value.per_page || 6);
 const apiStatusCounts = ref({ ...props.userCounts });
 
+function copyPassword(pwd) {
+    if (!pwd) return;
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(pwd).then(() => {
+            layoutRef.value?.triggerToast('✓ Password copied to clipboard!');
+        }).catch(() => {
+            fallbackCopy(pwd);
+        });
+    } else {
+        fallbackCopy(pwd);
+    }
+}
+
+function fallbackCopy(text) {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.focus();
+    el.select();
+    try {
+        document.execCommand('copy');
+        layoutRef.value?.triggerToast('✓ Password copied to clipboard!');
+    } catch {
+        layoutRef.value?.triggerToast('Could not copy — please select and copy manually.');
+    }
+    document.body.removeChild(el);
+}
+
 function formatDate(dateStr) {
     if (!dateStr) return 'Never';
     try {
@@ -1008,8 +1064,17 @@ function onSortChange() {
     fetchUsersFromApi(1);
 }
 
-function selectUser(user) {
+async function selectUser(user) {
     selectedUser.value = user;
+    // Fetch full user detail including decrypted password for admin
+    try {
+        const res = await axios.get(`/api/v1/users/${user.id}`);
+        if (res.data?.status === 'success' && res.data?.data?.data) {
+            selectedUser.value = { ...user, ...res.data.data.data };
+        }
+    } catch (e) {
+        // silently ignore — basic user data already shown from list
+    }
 }
 
 function getInitials(name) {
@@ -1391,6 +1456,10 @@ async function confirmDeleteUser() {
 onMounted(() => {
     if (users.value.length === 0) {
         fetchUsersFromApi();
+    }
+    // Load full detail (incl. password) for the initially selected user
+    if (selectedUser.value?.id) {
+        selectUser(selectedUser.value);
     }
 });
 </script>

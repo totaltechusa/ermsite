@@ -202,6 +202,19 @@
                                     <span>Total Files: {{ user.totalFiles || user.total_files || 0 }}</span>
                                 </Link>
 
+                                <!-- Quick View Folders Popup Button -->
+                                <button
+                                    type="button"
+                                    @click.stop="openFolderPreview(user)"
+                                    class="py-1.5 px-3 text-xs font-semibold text-[#0A3161] bg-white hover:bg-[#EAF1F8] border border-[#0A3161]/20 rounded-full transition-all cursor-pointer shadow-2xs flex items-center justify-center space-x-1"
+                                    title="Quick view folders, subfolders & files"
+                                >
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
+                                    </svg>
+                                    <span>View Folders</span>
+                                </button>
+
                                 <!-- Complete Process Button -->
                                 <button
                                     type="button"
@@ -673,6 +686,7 @@
                                         >
                                             <span>History</span>
                                         </button>
+                                        <TodoAttachmentsManager :todo="task" @updated="updateTodoAttachments" />
                                     </div>
                                 </div>
                             </div>
@@ -775,6 +789,8 @@
                         >
                         <p class="mt-1 text-[11px] text-gray-500">The task will be marked complete after this date.</p>
                     </div>
+
+                    <TodoAttachmentPicker v-model="newTaskFiles" :disabled="isSubmittingTask" />
 
                     <!-- Multiple Users Assignment Section -->
                     <div>
@@ -1163,7 +1179,7 @@
 
         <div v-if="showTaskHistory" class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-3 sm:p-5 backdrop-blur-[2px]" @click.self="showTaskHistory = false">
             <section class="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_-20px_rgba(15,23,42,0.5)]">
-                <header class="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-[#F4F8FC] to-white px-5 py-4 sm:px-6">
+                <header class="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-[#EAF1F8] to-white px-5 py-4 sm:px-6">
                     <div class="flex min-w-0 items-start gap-3">
                         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0A3161] text-white shadow-sm">
                             <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1236,6 +1252,147 @@
                 </div>
             </section>
         </div>
+        <!-- ══════════ FOLDER PREVIEW POPUP ══════════ -->
+        <div v-if="showFolderPreview" class="fixed inset-0 z-[70] flex items-center justify-center bg-[#0A3161]/50 backdrop-blur-sm p-3 sm:p-5" @click.self="showFolderPreview = false">
+            <section class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_-20px_rgba(15,23,42,0.5)]">
+                <!-- Header -->
+                <header class="flex items-center justify-between gap-4 border-b border-[#0A3161]/10 bg-gradient-to-r from-[#EAF1F8] to-white px-5 py-4 sm:px-6 shrink-0">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0A3161] text-white shadow-sm">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
+                            </svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-base font-extrabold text-[#0A3161] sm:text-lg truncate">Documents & Files</h3>
+                            <p class="text-xs text-[#0A3161]/60 truncate font-medium">{{ folderPreviewUser?.name }} · {{ folderPreviewUser?.email }}</p>
+                        </div>
+                    </div>
+                    <button type="button" @click="showFolderPreview = false" class="rounded-lg p-2 text-[#0A3161]/40 transition hover:bg-[#EAF1F8] hover:text-[#B31942] cursor-pointer shrink-0" aria-label="Close">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/>
+                        </svg>
+                    </button>
+                </header>
+
+                <!-- Body -->
+                <div class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 space-y-3">
+                    <!-- Loading -->
+                    <div v-if="folderPreviewLoading" class="flex items-center justify-center py-16 text-sm text-[#0A3161]/60" role="status">
+                        <svg class="animate-spin h-5 w-5 mr-2 text-[#0A3161]" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/>
+                        </svg>
+                        Loading folders...
+                    </div>
+
+                    <div v-else-if="folderPreviewError" class="rounded-xl border border-[#B31942]/20 bg-[#FDF0F3] px-4 py-8 text-center">
+                        <p class="text-sm font-semibold text-[#941334]">{{ folderPreviewError }}</p>
+                        <button
+                            type="button"
+                            @click="openFolderPreview(folderPreviewUser)"
+                            class="mt-3 rounded-lg bg-[#0A3161] px-3 py-2 text-xs font-bold text-white hover:bg-[#06254A]"
+                        >
+                            Try again
+                        </button>
+                    </div>
+
+                    <!-- Empty -->
+                    <div v-else-if="folderPreviewData.length === 0" class="rounded-xl border border-dashed border-[#0A3161]/20 bg-[#EAF1F8]/30 px-4 py-14 text-center">
+                        <svg class="mx-auto h-10 w-10 text-[#0A3161]/25 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
+                        </svg>
+                        <p class="text-sm font-semibold text-[#0A3161]/50">No folders created yet</p>
+                    </div>
+
+                    <!-- Folder List -->
+                    <div v-else class="space-y-3">
+                        <div v-for="folder in folderPreviewData" :key="folder.id" class="rounded-xl border border-[#0A3161]/12 overflow-hidden">
+                            <!-- Folder Header (clickable to expand/collapse) -->
+                            <button
+                                type="button"
+                                @click="togglePreviewFolder(folder.id)"
+                                class="w-full flex items-center justify-between px-4 py-3 bg-[#EAF1F8]/50 hover:bg-[#EAF1F8] transition-colors cursor-pointer"
+                            >
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <svg class="w-5 h-5 text-[#0A3161] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
+                                    </svg>
+                                    <span class="text-sm font-bold text-[#0A3161] truncate">{{ folder.name }}</span>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <span class="text-[10px] font-semibold text-[#0A3161]/60 bg-white border border-[#0A3161]/15 px-2 py-0.5 rounded-full">
+                                        {{ folder.fileCount }} file{{ folder.fileCount !== 1 ? 's' : '' }}
+                                    </span>
+                                    <span v-if="folder.subfolders && folder.subfolders.length" class="text-[10px] font-semibold text-[#B31942]/70 bg-[#FDF0F3] border border-[#B31942]/15 px-2 py-0.5 rounded-full">
+                                        {{ folder.subfolders.length }} subfolder{{ folder.subfolders.length !== 1 ? 's' : '' }}
+                                    </span>
+                                    <svg :class="['w-4 h-4 text-[#0A3161]/50 transition-transform', expandedPreviewFolders.has(folder.id) ? 'rotate-180' : '']" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                                    </svg>
+                                </div>
+                            </button>
+
+                            <!-- Expanded Content: Subfolders & Files -->
+                            <div v-if="expandedPreviewFolders.has(folder.id)" class="border-t border-[#0A3161]/8 bg-white">
+                                <div class="px-4 py-3 space-y-3">
+                                    <!-- Subfolders -->
+                                    <div v-if="folder.subfolders && folder.subfolders.length" class="space-y-1.5">
+                                        <span class="text-[10px] font-bold text-[#0A3161]/50 uppercase tracking-wider">Subfolders</span>
+                                        <div class="flex flex-wrap gap-1.5">
+                                            <span v-for="sub in folder.subfolders" :key="sub.id || sub.name" class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#EAF1F8] text-[#0A3161] border border-[#0A3161]/12 rounded-lg">
+                                                <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                                                </svg>
+                                                {{ sub.name }}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <!-- Files -->
+                                    <div v-if="folder.files && folder.files.length">
+                                        <span class="text-[10px] font-bold text-[#0A3161]/50 uppercase tracking-wider block mb-1.5">Files</span>
+                                        <div class="space-y-1.5">
+                                            <div v-for="file in folder.files" :key="file.id" class="flex items-center justify-between px-3 py-2 bg-[#EAF1F8]/30 border border-[#0A3161]/8 rounded-lg text-xs">
+                                                <div class="flex items-center gap-2 min-w-0">
+                                                    <svg class="w-4 h-4 text-[#B31942] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                                                    </svg>
+                                                    <div class="min-w-0">
+                                                        <span class="font-semibold text-[#0A3161] truncate block">{{ file.name }}</span>
+                                                        <span v-if="file.sub_folder || file.subFolder" class="text-[10px] text-[#0A3161]/50">in {{ file.sub_folder || file.subFolder }}</span>
+                                                    </div>
+                                                </div>
+                                                <div class="flex items-center gap-2 shrink-0 text-[10px] text-[#0A3161]/50">
+                                                    <span>{{ file.type || 'doc' }}</span>
+                                                    <span v-if="file.size">· {{ file.size }}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- No files -->
+                                    <p v-if="(!folder.files || folder.files.length === 0) && (!folder.subfolders || folder.subfolders.length === 0)" class="text-xs text-[#0A3161]/40 italic py-2 text-center">
+                                        Empty folder — no subfolders or files
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer -->
+                <footer class="border-t border-[#0A3161]/10 bg-[#EAF1F8]/30 px-5 py-3 flex items-center justify-between shrink-0">
+                    <span class="text-xs text-[#0A3161]/50 font-medium">{{ folderPreviewData.length }} folder{{ folderPreviewData.length !== 1 ? 's' : '' }}</span>
+                    <Link
+                        :href="`/directories?userId=${folderPreviewUser?.id}&file=false`"
+                        class="text-xs font-bold text-[#B31942] hover:underline"
+                    >
+                        Open Full View →
+                    </Link>
+                </footer>
+            </section>
+        </div>
     </AppLayout>
 </template>
 
@@ -1244,6 +1401,8 @@ import { ref, computed, watch, onMounted } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import TodoAttachmentPicker from '@/Components/TodoAttachmentPicker.vue';
+import TodoAttachmentsManager from '@/Components/TodoAttachmentsManager.vue';
 
 const props = defineProps({
     initialUsers: {
@@ -1330,6 +1489,59 @@ function formatHistoryDate(value) {
 const searchQuery = ref('');
 const userFilter = ref('all');
 const isLoading = ref(false);
+
+// ═══════ FOLDER PREVIEW POPUP STATE ═══════
+const showFolderPreview = ref(false);
+const folderPreviewUser = ref(null);
+const folderPreviewData = ref([]);
+const folderPreviewLoading = ref(false);
+const folderPreviewError = ref('');
+const expandedPreviewFolders = ref(new Set());
+let folderPreviewRequest = 0;
+
+async function openFolderPreview(user) {
+    const requestId = ++folderPreviewRequest;
+    folderPreviewUser.value = user;
+    folderPreviewData.value = [];
+    folderPreviewError.value = '';
+    expandedPreviewFolders.value = new Set();
+    folderPreviewLoading.value = true;
+    showFolderPreview.value = true;
+
+    try {
+        const res = await axios.get(`/api/v1/admin/users/${user.id}/folder-tree`);
+        if (!Array.isArray(res.data?.data)) {
+            throw new Error('The folder list response was invalid.');
+        }
+        if (requestId === folderPreviewRequest) {
+            folderPreviewData.value = res.data.data.map(folder => ({
+                ...folder,
+                subfolders: Array.isArray(folder.subfolders) ? folder.subfolders : [],
+                files: Array.isArray(folder.files) ? folder.files : [],
+            }));
+        }
+    } catch (err) {
+        console.error('Failed to load folders:', err);
+        if (requestId === folderPreviewRequest) {
+            folderPreviewError.value = 'Unable to load this user’s folders. Please try again.';
+        }
+    } finally {
+        if (requestId === folderPreviewRequest) {
+            folderPreviewLoading.value = false;
+        }
+    }
+}
+
+function togglePreviewFolder(folderId) {
+    if (expandedPreviewFolders.value.has(folderId)) {
+        expandedPreviewFolders.value.delete(folderId);
+        expandedPreviewFolders.value = new Set(expandedPreviewFolders.value);
+        return;
+    }
+
+    expandedPreviewFolders.value.add(folderId);
+    expandedPreviewFolders.value = new Set(expandedPreviewFolders.value);
+}
 
 function formatDate(dateStr) {
     if (!dateStr) return '-';
@@ -2000,6 +2212,7 @@ const newTaskTitle = ref('');
 const newTaskStatus = ref('pending');
 const newTaskDueDate = ref('');
 const newTaskUserIds = ref([]);
+const newTaskFiles = ref([]);
 const isSubmittingTask = ref(false);
 const addTaskErrors = ref({ title: '', users: '' });
 
@@ -2024,6 +2237,7 @@ function openAddTaskModal() {
     newTaskTitle.value = '';
     newTaskStatus.value = 'pending';
     newTaskDueDate.value = '';
+    newTaskFiles.value = [];
     addTaskErrors.value = { title: '', users: '' };
     // If a user was clicked on the left, pre-select that user; otherwise start empty
     newTaskUserIds.value = selectedUser.value ? [selectedUser.value.id] : [];
@@ -2046,19 +2260,21 @@ async function addTaskSubmit() {
     }
     isSubmittingTask.value = true;
     try {
-        const res = await axios.post('/api/v1/todos', {
-            title: newTaskTitle.value.trim(),
-            status: newTaskStatus.value || 'pending',
-            completed: newTaskStatus.value === 'completed',
-            due_date: newTaskDueDate.value || null,
-            user_ids: newTaskUserIds.value,
-        });
+        const payload = new FormData();
+        payload.append('title', newTaskTitle.value.trim());
+        payload.append('status', newTaskStatus.value || 'pending');
+        payload.append('completed', newTaskStatus.value === 'completed' ? '1' : '0');
+        if (newTaskDueDate.value) payload.append('due_date', newTaskDueDate.value);
+        newTaskUserIds.value.forEach((userId) => payload.append('user_ids[]', userId));
+        newTaskFiles.value.forEach((file) => payload.append('attachments[]', file));
+        const res = await axios.post('/api/v1/todos', payload);
         if (res.data?.status === 'success' && res.data.data) {
             tasks.value.unshift(res.data.data);
             showAddTaskModal.value = false;
             newTaskTitle.value = '';
             newTaskDueDate.value = '';
             newTaskUserIds.value = [];
+            newTaskFiles.value = [];
             addTaskErrors.value = { title: '', users: '' };
             const count = Array.isArray(res.data.data.user_ids) ? res.data.data.user_ids.length : 0;
             if (count === 1) {
@@ -2075,6 +2291,11 @@ async function addTaskSubmit() {
     } finally {
         isSubmittingTask.value = false;
     }
+}
+
+function updateTodoAttachments(updatedTodo) {
+    const task = tasks.value.find((item) => Number(item.id) === Number(updatedTodo.id));
+    if (task) task.attachments = updatedTodo.attachments || [];
 }
 
 // Modal State: Bulk Assign (Assign multiple todos to multiple users with assignee filtering)

@@ -1,5 +1,5 @@
 <template>
-    <div class="min-h-screen flex flex-col bg-[#F4F6F9] text-gray-800">
+    <div class="min-h-screen flex flex-col bg-[#EAF1F8] text-gray-800">
         <!-- Main Content Area -->
         <div class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 my-6">
 

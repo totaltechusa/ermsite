@@ -46,6 +46,20 @@ The shared API is versioned under `/api/v1`; the website page routes in `routes/
 
 The protected `/api/v1` user, client, folder, file, and todo routes serve both clients. Inertia data requests use the same endpoint URLs; the existing routes in `web.php` are retained as backwards-compatible aliases. Authentication and user/profile API validation uses FormRequests in `app/Http/Requests/Api`. User persistence uses `UserRepository`, and pending mobile registration/account creation uses `ApiRegistrationRepository`. Folder and todo validation/business logic remains in their controllers for now. Run `php artisan migrate` to create Sanctum's `personal_access_tokens` table.
 
+### Chat
+
+The admin and user panels share the `/chat` page and the authenticated `/api/v1/chat` API. Mobile clients should send `Authorization: Bearer <token>` and `Accept: application/json`.
+
+- `GET /api/v1/chat/users?search=...` — find active users available to start a conversation with.
+- `GET /api/v1/chat/conversations` — list conversations for the authenticated user.
+- `POST /api/v1/chat/conversations` — create or reuse a direct chat with `{"type":"direct","participant_ids":[2]}`; create a group with `{"type":"group","title":"Team","participant_ids":[2,3]}`.
+- `GET /api/v1/chat/conversations/{id}/messages` — load the latest 50 messages; pass `after_id` to retrieve newer messages (up to 100 per request).
+- `POST /api/v1/chat/conversations/{id}/messages` — send a message with `{"body":"Hello"}` (up to 4,000 characters).
+- `PATCH /api/v1/chat/conversations/{id}/messages/{messageId}` — edit your own message with `{"body":"Updated text"}`.
+- `DELETE /api/v1/chat/conversations/{id}/messages/{messageId}` — delete your own message for all conversation participants.
+
+Only conversation participants can read or send messages. The web client polls the shared API for new messages; no separate mobile-only chat service is required. Run `php artisan migrate` when deploying to create the chat tables.
+
 ## Task Tracking
 
 Task history is grouped into assignment cycles. Each assignment starts a cycle; that assignee's status changes and unassignment are recorded in the same cycle. Unassigning a user preserves their completed timeline, while assigning the task again starts a new cycle. Admins can view the task timeline when the selected user is assigned to it; users see only their own cycles. Run `php artisan migrate` when deploying to add the cycle identifiers and backfill existing task history.

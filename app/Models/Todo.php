@@ -43,4 +43,9 @@ class Todo extends Model
     {
         return $this->hasMany(TodoHistory::class)->orderBy('created_at');
     }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(TodoAttachment::class);
+    }
 }

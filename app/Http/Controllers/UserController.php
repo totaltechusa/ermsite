@@ -18,6 +18,7 @@ use App\Services\UserPasswordSetupService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -158,8 +159,24 @@ class UserController extends Controller
             return $this->failureResponse('User not found', 404);
         }
 
+        // Decrypt plain password for admin viewing.
+        // Read raw value directly from attributes (plain_password is in $hidden, so toArray() excludes it).
+        $plainPassword = null;
+        $rawEncrypted = $user->getAttributes()['plain_password'] ?? null;
+        if ($rawEncrypted) {
+            try {
+                $plainPassword = Crypt::decryptString($rawEncrypted);
+            } catch (\Exception $e) {
+                $plainPassword = null;
+            }
+        }
+
+        // toArray() respects $hidden — plain_password is NOT exposed. Only send the decrypted value.
+        $userData = $user->toArray();
+        $userData['plain_password_decrypted'] = $plainPassword;
+
         return $this->successResponse('User retrieved successfully.', [
-            'data' => $user,
+            'data' => $userData,
         ]);
     }
 
@@ -242,11 +259,20 @@ class UserController extends Controller
      */
     public function dashboardApi(Request $request)
     {
+        $validated = $request->validate([
+            'period' => ['sometimes', 'string', Rule::in(['7days', '30days', '90days', 'alltime', 'custom'])],
+            'from_date' => ['required_if:period,custom', 'nullable', 'date_format:Y-m-d'],
+            'to_date' => ['required_if:period,custom', 'nullable', 'date_format:Y-m-d', 'after_or_equal:from_date'],
+        ]);
+        $period = $validated['period'] ?? '30days';
+        [$from, $to] = $this->dashboardDateRange($period, $validated);
         $user = $request->user();
         $userTodoQuery = Todo::where(function ($query) use ($user) {
             $query->where('user_id', $user->id)
                 ->orWhereHas('users', fn ($users) => $users->where('users.id', $user->id));
         });
+        $userFoldersQuery = Folder::where('user_id', $user->id);
+        $userFilesQuery = FolderFile::where('user_id', $user->id);
 
         $countTasksByStatus = function (string $status) use ($userTodoQuery, $user): int {
             $query = clone $userTodoQuery;
@@ -344,6 +370,12 @@ class UserController extends Controller
             ? implode(' ', array_slice(explode(' ', $user->name), 1))
             : '');
 
+        $activity = $this->dashboardActivitySeries($from, $to, [
+            'todos' => $userTodoQuery,
+            'folders' => $userFoldersQuery,
+            'files' => $userFilesQuery,
+        ]);
+
         return response()->json([
             'status' => 'success',
             'data' => [
@@ -352,6 +384,17 @@ class UserController extends Controller
                     'files' => FolderFile::where('user_id', $user->id)->count(),
                     'folders' => (clone $folders)->total(),
                 ],
+                'filters' => [
+                    'period' => $period,
+                    'from_date' => $from?->toDateString(),
+                    'to_date' => $to?->toDateString(),
+                ],
+                'activity' => $activity,
+                'graph' => $this->dashboardGraphData($activity, [
+                    ['key' => 'todos', 'label' => 'Todos', 'color' => '#B31942'],
+                    ['key' => 'folders', 'label' => 'Folders', 'color' => '#159A8C'],
+                    ['key' => 'files', 'label' => 'Files', 'color' => '#E59B24'],
+                ]),
                 'tasks' => [
                     'data' => $tasks->items(),
                     'pagination' => $this->paginationData($tasks),
@@ -389,17 +432,7 @@ class UserController extends Controller
             'to_date' => ['required_if:period,custom', 'nullable', 'date_format:Y-m-d', 'after_or_equal:from_date'],
         ]);
         $period = $validated['period'] ?? '7days';
-        $from = null;
-        $to = null;
-
-        if ($period === 'custom') {
-            $from = Carbon::createFromFormat('Y-m-d', $validated['from_date'])->startOfDay();
-            $to = Carbon::createFromFormat('Y-m-d', $validated['to_date'])->endOfDay();
-        } elseif ($period !== 'alltime') {
-            $days = ['7days' => 7, '30days' => 30, '90days' => 90][$period];
-            $from = now()->subDays($days - 1)->startOfDay();
-            $to = now()->endOfDay();
-        }
+        [$from, $to] = $this->dashboardDateRange($period, $validated);
 
         $applyDateRange = static function ($query, string $column = 'created_at') use ($from, $to) {
             if ($from && $to) {
@@ -411,10 +444,16 @@ class UserController extends Controller
 
         $usersQuery = $applyDateRange(User::query());
         $filesQuery = $applyDateRange(FolderFile::query());
+        $foldersQuery = $applyDateRange(Folder::query());
+        $todosQuery = $applyDateRange(Todo::query());
         $newUsersCount = (clone $usersQuery)->count();
         $filesCount = (clone $filesQuery)->count();
+        $foldersCount = (clone $foldersQuery)->count();
+        $todosCount = (clone $todosQuery)->count();
         $totalUsers = User::count();
         $totalFiles = FolderFile::count();
+        $totalFolders = Folder::count();
+        $totalTodos = Todo::count();
         if ($period === 'alltime' && $totalFiles === 0) {
             $totalFiles = (int) User::sum('total_files');
         }
@@ -471,6 +510,13 @@ class UserController extends Controller
                 ];
             })->values();
 
+        $activity = $this->dashboardActivitySeries($from, $to, [
+            'users' => User::query(),
+            'todos' => Todo::query(),
+            'folders' => Folder::query(),
+            'files' => FolderFile::query(),
+        ]);
+
         return response()->json([
             'status' => 'success',
             'data' => [
@@ -482,16 +528,128 @@ class UserController extends Controller
                 'stats' => [
                     'newUsers' => $period === 'alltime' ? $totalUsers : $newUsersCount,
                     'files' => $period === 'alltime' ? $totalFiles : $filesCount,
+                    'folders' => $period === 'alltime' ? $totalFolders : $foldersCount,
+                    'todos' => $period === 'alltime' ? $totalTodos : $todosCount,
                     'consultants' => $applyDateRange(User::where('role', 'consultant'))->count(),
                     'promoters' => $applyDateRange(User::where('role', 'promoter'))->count(),
                     'totalUsers' => $totalUsers,
                     'totalFiles' => $totalFiles,
+                    'totalFolders' => $totalFolders,
+                    'totalTodos' => $totalTodos,
                 ],
+                'activity' => $activity,
+                'graph' => $this->dashboardGraphData($activity, [
+                    ['key' => 'users', 'label' => 'Users', 'color' => '#0A3161'],
+                    ['key' => 'todos', 'label' => 'Todos', 'color' => '#B31942'],
+                    ['key' => 'folders', 'label' => 'Folders', 'color' => '#159A8C'],
+                    ['key' => 'files', 'label' => 'Files', 'color' => '#E59B24'],
+                ]),
                 'recent_users' => $recentUsers,
                 'recent_uploads' => $recentUploads,
                 'recent_todos' => $recentTodos,
             ],
         ]);
+    }
+
+    private function dashboardDateRange(string $period, array $validated): array
+    {
+        if ($period === 'custom') {
+            return [
+                Carbon::createFromFormat('Y-m-d', $validated['from_date'])->startOfDay(),
+                Carbon::createFromFormat('Y-m-d', $validated['to_date'])->endOfDay(),
+            ];
+        }
+
+        if ($period === 'alltime') {
+            return [null, null];
+        }
+
+        $days = ['7days' => 7, '30days' => 30, '90days' => 90][$period];
+
+        return [now()->subDays($days - 1)->startOfDay(), now()->endOfDay()];
+    }
+
+    private function dashboardGraphData(array $activity, array $metrics): array
+    {
+        return [
+            'labels' => array_column($activity, 'date'),
+            'datasets' => array_map(function (array $metric) use ($activity) {
+                return [
+                    'key' => $metric['key'],
+                    'label' => $metric['label'],
+                    'data' => array_map(
+                        fn (array $point) => (int) ($point[$metric['key']] ?? 0),
+                        $activity
+                    ),
+                    'borderColor' => $metric['color'],
+                    'backgroundColor' => $metric['color'].'22',
+                ];
+            }, $metrics),
+        ];
+    }
+
+    private function dashboardActivitySeries(?Carbon $from, ?Carbon $to, array $queries): array
+    {
+        $end = ($to ?? now())->copy()->endOfDay();
+        $start = $from?->copy()->startOfDay();
+
+        if (!$start) {
+            $earliestDate = collect($queries)
+                ->map(fn ($query) => (clone $query)->min('created_at'))
+                ->filter()
+                ->min();
+            $start = $earliestDate ? Carbon::parse($earliestDate)->startOfDay() : $end->copy()->startOfDay();
+        }
+
+        $days = $start->diffInDays($end);
+        $unit = $days <= 90 ? 'day' : ($days <= 3650 ? 'month' : 'year');
+        $bucketDate = static function (Carbon $date) use ($unit): string {
+            if ($unit === 'day') {
+                return $date->toDateString();
+            }
+            if ($unit === 'month') {
+                return $date->format('Y-m');
+            }
+
+            return $date->format('Y');
+        };
+
+        $counts = [];
+        foreach ($queries as $metric => $query) {
+            $dailyCounts = (clone $query)
+                ->whereBetween('created_at', [$start, $end])
+                ->selectRaw('DATE(created_at) as activity_date, COUNT(*) as total')
+                ->groupByRaw('DATE(created_at)')
+                ->get();
+
+            foreach ($dailyCounts as $dailyCount) {
+                $key = $bucketDate(Carbon::parse($dailyCount->activity_date));
+                $counts[$key][$metric] = (int) $dailyCount->total;
+            }
+        }
+
+        $series = [];
+        $cursor = $unit === 'year'
+            ? $start->copy()->startOfYear()
+            : ($unit === 'month' ? $start->copy()->startOfMonth() : $start->copy());
+        while ($cursor <= $end) {
+            $key = $bucketDate($cursor);
+            $point = ['date' => $key];
+            foreach (array_keys($queries) as $metric) {
+                $point[$metric] = $counts[$key][$metric] ?? 0;
+            }
+            $series[] = $point;
+
+            if ($unit === 'year') {
+                $cursor->addYear();
+            } elseif ($unit === 'month') {
+                $cursor->addMonth();
+            } else {
+                $cursor->addDay();
+            }
+        }
+
+        return $series;
     }
 
     public function dashboardPage()
@@ -676,7 +834,7 @@ class UserController extends Controller
                     $q->where('user_id', $user->id)
                       ->orWhereHas('users', fn($uq) => $uq->where('users.id', $user->id));
                 })
-                ->with(['users:id,name,email,role'])
+                ->with(['users:id,name,email,role', 'attachments'])
                 ->orderBy('created_at', 'desc')
                 ->paginate(20)
                 ->withQueryString();
@@ -695,6 +853,13 @@ class UserController extends Controller
                         'userName'       => $user->name,
                         'user_ids'       => $t->users->pluck('id')->all(),
                         'assigned_users' => $t->users->map(fn($u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role])->all(),
+                        'attachments'    => $t->attachments->map(fn($attachment) => [
+                            'id' => $attachment->id,
+                            'name' => $attachment->original_name,
+                            'mime_type' => $attachment->mime_type,
+                            'size' => $attachment->size,
+                            'url' => url("/api/v1/todos/{$t->id}/attachments/{$attachment->id}"),
+                        ])->values()->all(),
                     ];
                 });
 
@@ -765,7 +930,7 @@ class UserController extends Controller
             ];
         })->values();
 
-        $todosPaginator = Todo::with(['user:id,name', 'users:id,name,email,role'])
+        $todosPaginator = Todo::with(['user:id,name', 'users:id,name,email,role', 'attachments'])
             ->orderBy('created_at', 'desc')
             ->paginate($this->perPage($request))
             ->withQueryString();
@@ -815,6 +980,13 @@ class UserController extends Controller
                     'completed'      => (bool) ($t->completed || $effectiveStatus === 'completed'),
                     'status'         => $effectiveStatus,
                     'due_date'       => $t->due_date?->format('Y-m-d'),
+                    'attachments'    => $t->attachments->map(fn($attachment) => [
+                        'id' => $attachment->id,
+                        'name' => $attachment->original_name,
+                        'mime_type' => $attachment->mime_type,
+                        'size' => $attachment->size,
+                        'url' => url("/api/v1/todos/{$t->id}/attachments/{$attachment->id}"),
+                    ])->values()->all(),
                 ];
             })
             ->values();
@@ -1056,7 +1228,7 @@ class UserController extends Controller
                 $q->where('user_id', $user->id)
                   ->orWhereHas('users', fn($uq) => $uq->where('users.id', $user->id));
             })
-            ->with(['users:id,name,email,role'])
+            ->with(['users:id,name,email,role', 'attachments'])
             ->orderBy('created_at', 'desc')
             ->paginate(20)
             ->withQueryString();
@@ -1075,6 +1247,13 @@ class UserController extends Controller
                     'userName'       => $user->name,
                     'user_ids'       => $t->users->pluck('id')->all(),
                     'assigned_users' => $t->users->map(fn($u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role])->all(),
+                    'attachments'    => $t->attachments->map(fn($attachment) => [
+                        'id' => $attachment->id,
+                        'name' => $attachment->original_name,
+                        'mime_type' => $attachment->mime_type,
+                        'size' => $attachment->size,
+                        'url' => url("/api/v1/todos/{$t->id}/attachments/{$attachment->id}"),
+                    ])->values()->all(),
                 ];
             });
 
@@ -1210,6 +1389,7 @@ class UserController extends Controller
         }
 
         $authUser->password = Hash::make($validated['password']);
+        $authUser->plain_password = Crypt::encryptString($validated['password']);
         $authUser->save();
 
         return $this->successResponse('Your password has been changed successfully.');

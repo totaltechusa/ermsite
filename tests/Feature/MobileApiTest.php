@@ -83,15 +83,15 @@ class MobileApiTest extends TestCase
         $user = User::factory()->create();
 
         $this->actingAs($user)
-            ->withHeader('Origin', 'http://192.168.1.5:8080')
+            ->withHeader('Origin', 'http://192.168.1.3:8080')
             ->getJson('/api/v1/auth/me')
             ->assertOk()
             ->assertJsonPath('data.id', $user->id);
 
-        $this->withHeader('Origin', 'http://192.168.1.5:8080')
+        $this->withHeader('Origin', 'http://192.168.1.3:8080')
             ->getJson("/api/v1/users/{$user->id}/folders-files")
             ->assertOk();
-        $this->withHeader('Origin', 'http://192.168.1.5:8080')
+        $this->withHeader('Origin', 'http://192.168.1.3:8080')
             ->getJson("/api/v1/todos?user_id={$user->id}")
             ->assertOk();
     }

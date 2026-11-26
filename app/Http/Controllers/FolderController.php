@@ -263,6 +263,60 @@ class FolderController extends Controller
         return $this->getUserFoldersAndFiles($request, $userId);
     }
 
+    /**
+     * API: Return all folders with their subfolders and files nested — single call for popup preview.
+     */
+    public function getAdminUserFolderTree(Request $request, $userId)
+    {
+        abort_unless($this->isAdmin(), 403);
+
+        $user = User::findOrFail($userId);
+
+        $folders = Folder::where('user_id', $user->id)
+            ->with(['subfolders:id,folder_id,name'])
+            ->withCount('files')
+            ->orderBy('name')
+            ->get();
+
+        $disk = Storage::disk('public');
+        $tree = $folders->map(function ($folder) use ($user, $disk) {
+            // Get files for this folder
+            $files = FolderFile::where('user_id', $user->id)
+                ->where('folder_id', $folder->id)
+                ->orderByDesc('created_at')
+                ->limit(50)
+                ->get()
+                ->map(function ($file) use ($user, $disk) {
+                    return [
+                        'id'         => $file->id,
+                        'name'       => $file->name,
+                        'sub_folder' => $file->sub_folder,
+                        'type'       => $file->type ?: 'doc',
+                        'size'       => $file->size ?: '',
+                        'uploadedBy' => $file->uploaded_by ?: $user->name,
+                        'admin_note' => $file->admin_note ?: '',
+                        'url'        => $file->id ? "/files/{$file->id}/view" : $file->url,
+                    ];
+                });
+
+            return [
+                'id'         => $folder->id,
+                'name'       => $folder->name,
+                'fileCount'  => $folder->files_count,
+                'subfolders' => $folder->subfolders->map(fn ($s) => [
+                    'id'   => $s->id,
+                    'name' => $s->name,
+                ])->values()->all(),
+                'files'      => $files->values()->all(),
+            ];
+        });
+
+        return response()->json([
+            'status' => 'success',
+            'data'   => $tree->values()->all(),
+        ]);
+    }
+
     public function indexMySubfolders(Request $request, $folderId)
     {
         $folder = Folder::where('user_id', $request->user()->id)->findOrFail($folderId);

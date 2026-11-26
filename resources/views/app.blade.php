@@ -20,7 +20,7 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @inertiaHead
 </head>
-<body class="bg-[#f4f6f8] text-[#1e293b] antialiased">
+<body class="bg-[#EAF1F8] text-[#0A3161] antialiased">
     @inertia
 </body>
 </html>

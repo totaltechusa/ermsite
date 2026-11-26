@@ -82,8 +82,42 @@
                             </svg>
                         </div>
                     </div>
+
+                    <div class="stat-box p-4 bg-[#EAF1F8]/50 border border-[#0A3161]/15 rounded-xl shadow-2xs flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold text-[#0A3161]/70 uppercase tracking-wider">Folders in period</div>
+                            <div class="text-2xl sm:text-3xl font-extrabold text-[#0A3161] mt-1">{{ currentStats.folders || 0 }}</div>
+                            <div class="text-[11px] font-medium text-[#0A3161]/70 mt-0.5">All folders: <span class="font-bold text-[#0A3161]">{{ currentStats.totalFolders || 0 }}</span></div>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-[#0A3161]/10 flex items-center justify-center text-[#0A3161] shrink-0">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"></path>
+                            </svg>
+                        </div>
+                    </div>
+
+                    <div class="stat-box p-4 bg-[#EAF1F8]/50 border border-[#0A3161]/15 rounded-xl shadow-2xs flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold text-[#0A3161]/70 uppercase tracking-wider">Todos in period</div>
+                            <div class="text-2xl sm:text-3xl font-extrabold text-[#0A3161] mt-1">{{ currentStats.todos || 0 }}</div>
+                            <div class="text-[11px] font-medium text-[#0A3161]/70 mt-0.5">All todos: <span class="font-bold text-[#0A3161]">{{ currentStats.totalTodos || 0 }}</span></div>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-[#B31942]/10 flex items-center justify-center text-[#B31942] shrink-0">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5h6m-7 4h8m-8 4h8m-8 4h5M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2z"></path>
+                            </svg>
+                        </div>
+                    </div>
                 </div>
             </section>
+
+            <ActivityChart
+                title="System activity"
+                :series="activitySeries"
+                :metrics="activityMetrics"
+                :loading="isLoadingDashboard"
+                :error="dateRangeError"
+            />
 
             <!-- 2x2 Grid of Management Cards -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -290,6 +324,7 @@ import { ref, computed, watch, onMounted } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import ActivityChart from '@/Components/ActivityChart.vue';
 
 const page = usePage();
 const authUser = computed(() => page.props.auth?.user);
@@ -362,12 +397,20 @@ const toDate = ref(initialDateRange.to);
 const dateRangeError = ref('');
 const isLoadingDashboard = ref(false);
 const dashboardStats = ref({ ...(props.timeframeStats?.['7days'] || props.liveStats || {}) });
+const activitySeries = ref([]);
+const activityMetrics = [
+    { key: 'users', label: 'Users', color: '#0A3161' },
+    { key: 'todos', label: 'Todos', color: '#B31942' },
+    { key: 'folders', label: 'Folders', color: '#0A3161' },
+    { key: 'files', label: 'Files', color: '#B31942' },
+];
 
 const currentStats = computed(() => {
     return dashboardStats.value;
 });
 
 async function loadAdminDashboard(params = { period: activeTimeframe.value }) {
+    dateRangeError.value = '';
     isLoadingDashboard.value = true;
     try {
         const response = await axios.get('/api/v1/admin/dashboard', { params });
@@ -376,6 +419,7 @@ async function loadAdminDashboard(params = { period: activeTimeframe.value }) {
             dashboardStats.value = data.stats;
             recentUsersList.value = data.recent_users || [];
             newUploads.value = (data.recent_uploads || []).map(upload => ({ ...upload }));
+            activitySeries.value = data.activity || [];
         }
     } catch (error) {
         console.error('Failed to load dashboard statistics:', error);

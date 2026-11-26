@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ApiAuthController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ChatController;
 use App\Http\Controllers\FolderController;
 use App\Http\Controllers\TodoController;
 use App\Http\Controllers\UserController;
@@ -20,12 +21,28 @@ Route::prefix('v1')->group(function () {
         Route::post('/auth/logout', [ApiAuthController::class, 'logout']);
         Route::get('/dashboard', [UserController::class, 'dashboardApi']);
 
+        Route::get('/chat/users', [ChatController::class, 'users']);
+        Route::get('/chat/conversations', [ChatController::class, 'index']);
+        Route::post('/chat/conversations', [ChatController::class, 'store']);
+        Route::post('/chat/conversations/{conversation}/participants', [ChatController::class, 'addParticipant']);
+        Route::delete('/chat/conversations/{conversation}/participants/{participant}', [ChatController::class, 'removeParticipant']);
+        Route::patch('/chat/conversations/{conversation}', [ChatController::class, 'renameGroup']);
+        Route::delete('/chat/conversations/{conversation}', [ChatController::class, 'deleteConversation']);
+        Route::get('/chat/conversations/{conversation}/messages', [ChatController::class, 'messages']);
+        Route::patch('/chat/conversations/{conversation}/read', [ChatController::class, 'markRead']);
+        Route::post('/chat/conversations/{conversation}/messages', [ChatController::class, 'sendMessage']);
+        Route::get('/chat/conversations/{conversation}/attachments/{attachment}', [ChatController::class, 'showAttachment'])
+            ->name('api.v1.chat.attachments.show');
+        Route::patch('/chat/conversations/{conversation}/messages/{message}', [ChatController::class, 'updateMessage']);
+        Route::delete('/chat/conversations/{conversation}/messages/{message}', [ChatController::class, 'deleteMessage']);
+
         Route::match(['patch', 'post', 'put'], '/profile', [UserController::class, 'updateProfile']);
         Route::match(['patch', 'post', 'put'], '/profile/password', [UserController::class, 'changePassword']);
         Route::post('/account/deactivate', [UserController::class, 'deactivateAccount']);
 
         Route::middleware(\App\Http\Middleware\EnsureUserIsAdmin::class)->get('/admin/dashboard', [UserController::class, 'adminDashboardApi']);
         Route::get('/admin/users/{userId}/folders-files', [FolderController::class, 'getAdminUserFoldersAndFiles']);
+        Route::get('/admin/users/{userId}/folder-tree', [FolderController::class, 'getAdminUserFolderTree']);
         Route::get('/admin/users/{userId}/folders/{folderId}/subfolders', [FolderController::class, 'indexAdminUserSubfolders']);
         Route::get('/admin/users/{userId}/folders/{folderId}/files', [FolderController::class, 'indexAdminUserFolderFiles']);
         Route::get('/admin/users/{userId}/folders/{folderId}/subfolders/{subfolderId}/files', [FolderController::class, 'indexAdminUserSubfolderFiles']);
@@ -75,6 +92,8 @@ Route::prefix('v1')->group(function () {
         Route::post('/todos', [TodoController::class, 'store']);
         Route::post('/todos/bulk-assign', [TodoController::class, 'bulkAssign']);
         Route::get('/todos/{id}/history', [TodoController::class, 'history']);
+        Route::get('/todos/{id}/attachments/{attachmentId}', [TodoController::class, 'showAttachment']);
+        Route::delete('/todos/{id}/attachments/{attachmentId}', [TodoController::class, 'deleteAttachment']);
         Route::post('/todos/{id}/handoff', [TodoController::class, 'handoff']);
         Route::post('/todos/{id}/users/{userId}/assignment', [TodoController::class, 'setUserAssignment']);
         Route::put('/todos/{id}', [TodoController::class, 'update']);

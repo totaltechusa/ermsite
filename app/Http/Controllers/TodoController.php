@@ -3,10 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\Todo;
+use App\Models\TodoAttachment;
 use App\Models\TodoHistory;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Throwable;
 
 class TodoController extends Controller
 {
@@ -160,12 +166,110 @@ class TodoController extends Controller
             && strtolower((string) $todo->status) !== 'completed';
     }
 
+    private function todoAttachmentsData(Todo $todo): array
+    {
+        return $todo->attachments->map(fn (TodoAttachment $attachment) => [
+            'id' => $attachment->id,
+            'name' => $attachment->original_name,
+            'mime_type' => $attachment->mime_type,
+            'size' => $attachment->size,
+            'url' => url("/api/v1/todos/{$todo->id}/attachments/{$attachment->id}"),
+        ])->values()->all();
+    }
+
+    private function storeTodoAttachments(Todo $todo, array $files, array &$storedPaths): void
+    {
+        foreach ($files as $file) {
+            $path = $file->store("todos/{$todo->id}", 'local');
+            if (!is_string($path)) {
+                throw new RuntimeException('Unable to store a todo attachment.');
+            }
+
+            $storedPaths[] = $path;
+            $todo->attachments()->create([
+                'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
+                'path' => $path,
+                'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+                'size' => $file->getSize(),
+            ]);
+        }
+    }
+
+    private function deleteTodoAttachments(Todo $todo): void
+    {
+        $attachments = $todo->attachments()->get();
+        $paths = $attachments->pluck('path')->all();
+        if ($paths !== [] && !Storage::disk('local')->delete($paths)) {
+            Log::warning('Failed to remove one or more files when deleting a todo.', [
+                'todo_id' => $todo->id,
+            ]);
+        }
+        $todo->attachments()->delete();
+    }
+
+    private function authorizeTodoAttachment(Request $request, Todo $todo): void
+    {
+        if ($this->isAdmin()) {
+            return;
+        }
+
+        $userId = (int) $request->user()->id;
+        abort_unless(
+            (int) $todo->user_id === $userId || $todo->users()->whereKey($userId)->exists(),
+            403
+        );
+    }
+
+    public function showAttachment(Request $request, $id, $attachmentId)
+    {
+        $todo = Todo::findOrFail($id);
+        $this->authorizeTodoAttachment($request, $todo);
+        $attachment = $todo->attachments()->whereKey($attachmentId)->firstOrFail();
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($attachment->path), 404);
+
+        return $disk->download($attachment->path, $attachment->original_name, [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function deleteAttachment(Request $request, $id, $attachmentId)
+    {
+        $todo = Todo::findOrFail($id);
+        $this->authorizeTodoAttachment($request, $todo);
+        $attachment = $todo->attachments()->whereKey($attachmentId)->firstOrFail();
+
+        if (!Storage::disk('local')->delete($attachment->path)) {
+            Log::error('Failed to remove a todo attachment.', [
+                'todo_id' => $todo->id,
+                'attachment_id' => $attachment->id,
+            ]);
+
+            return response()->json([
+                'message' => 'Unable to delete the task file. Please try again.',
+            ], 500);
+        }
+
+        $attachment->delete();
+        $todo->load('attachments');
+
+        return response()->json([
+            'message' => 'Task file deleted successfully.',
+            'data' => [
+                'id' => $todo->id,
+                'attachments' => $this->todoAttachmentsData($todo),
+            ],
+        ]);
+    }
+
     /**
      * API: List todos with optional user_id and status filters
      */
     public function index(Request $request)
     {
-        $query = Todo::with(['user:id,name,email', 'users:id,name,email,role'])->orderBy('created_at', 'desc');
+        $query = Todo::with(['user:id,name,email', 'users:id,name,email,role', 'attachments'])->orderBy('created_at', 'desc');
         $countQuery = Todo::query();
         $filterUserId = null;
         if (!$this->isAdmin()) {
@@ -282,6 +386,7 @@ class TodoController extends Controller
                 'user_ids'       => $userIds,
                 'assigned_users' => $assignedUsers,
                 'user_statuses'  => $userStatuses,
+                'attachments'    => $this->todoAttachmentsData($t),
                 'userName'       => !empty($userNames) ? implode(', ', $userNames) : 'Unassigned',
                 'created_at'     => $t->created_at ? $t->created_at->format('d/m/Y h:i A') : '',
             ];
@@ -384,6 +489,8 @@ class TodoController extends Controller
             'completed'  => 'nullable|boolean',
             'status'     => 'nullable|string|in:pending,in_progress,completed',
             'due_date'   => 'nullable|date_format:Y-m-d',
+            'attachments' => 'sometimes|array|max:10',
+            'attachments.*' => 'required|file|max:10240',
         ], [
             'title.required' => 'Task description is required.',
         ]);
@@ -419,32 +526,47 @@ class TodoController extends Controller
         $status = $validated['status'] ?? ($validated['completed'] ?? false ? 'completed' : 'pending');
         $completed = ($status === 'completed') || (bool) ($validated['completed'] ?? false);
 
-        $todo = Todo::create([
-            'title'     => trim($validated['title']),
-            'user_id'   => $primaryUserId,
-            'status'    => $status,
-            'completed' => $completed,
-            'due_date'  => $validated['due_date'] ?? null,
-        ]);
-
-        if (!empty($userIds)) {
-            $syncData = [];
-            foreach ($userIds as $uid) {
-                $syncData[$uid] = [
+        $uploadedFiles = $request->file('attachments', []);
+        $storedPaths = [];
+        try {
+            $todo = DB::transaction(function () use ($validated, $userIds, $primaryUserId, $status, $completed, $uploadedFiles, &$storedPaths) {
+                $todo = Todo::create([
+                    'title'     => trim($validated['title']),
+                    'user_id'   => $primaryUserId,
                     'status'    => $status,
                     'completed' => $completed,
-                ];
-            }
-            $todo->users()->sync($syncData);
-            $this->recordAssignmentChanges($todo, [], $userIds);
-            foreach ($userIds as $userId) {
-                if ($status !== 'pending') {
-                    $this->recordStatusChange($todo, (int) $userId, 'pending', $status);
+                    'due_date'  => $validated['due_date'] ?? null,
+                ]);
+
+                if (!empty($userIds)) {
+                    $syncData = [];
+                    foreach ($userIds as $uid) {
+                        $syncData[$uid] = [
+                            'status'    => $status,
+                            'completed' => $completed,
+                        ];
+                    }
+                    $todo->users()->sync($syncData);
+                    $this->recordAssignmentChanges($todo, [], $userIds);
+                    foreach ($userIds as $userId) {
+                        if ($status !== 'pending') {
+                            $this->recordStatusChange($todo, (int) $userId, 'pending', $status);
+                        }
+                    }
                 }
+
+                $this->storeTodoAttachments($todo, $uploadedFiles, $storedPaths);
+
+                return $todo;
+            });
+        } catch (Throwable $exception) {
+            if ($storedPaths !== [] && !Storage::disk('local')->delete($storedPaths)) {
+                Log::error('Failed to clean up todo attachments after task creation failed.');
             }
+            throw $exception;
         }
 
-        $todo->load(['user:id,name,email', 'users:id,name,email,role']);
+        $todo->load(['user:id,name,email', 'users:id,name,email,role', 'attachments']);
 
         $assignedUsers = $todo->users->map(fn($u) => [
             'id'        => $u->id,
@@ -479,6 +601,7 @@ class TodoController extends Controller
                 'user_ids'       => $userIds,
                 'assigned_users' => $assignedUsers,
                 'user_statuses'  => $userStatuses,
+                'attachments'    => $this->todoAttachmentsData($todo),
                 'userName'       => !empty($userNames) ? implode(', ', $userNames) : 'Unassigned',
                 'created_at'     => $todo->created_at ? $todo->created_at->format('d/m/Y h:i A') : '',
             ],
@@ -496,14 +619,16 @@ class TodoController extends Controller
             $isAssigned = $todo->users()->whereKey($userId)->exists()
                 || (int) $todo->user_id === $userId;
             $hasOtherAssignees = $todo->users()->where('users.id', '!=', $userId)->exists();
-            abort_unless($isAssigned && !$hasOtherAssignees, 403);
-            abort_if(
-                $request->exists('title')
-                    || $request->exists('user_ids')
-                    || $request->exists('status')
-                    || $request->exists('completed'),
-                403
-            );
+            abort_unless($isAssigned, 403);
+            if ($hasOtherAssignees) {
+                abort_if(
+                    $request->exists('title')
+                        || $request->exists('user_ids')
+                        || $request->exists('status')
+                        || $request->exists('completed'),
+                    403
+                );
+            }
         }
         $previousUserIds = $todo->users()->pluck('users.id')->all();
 
@@ -514,34 +639,95 @@ class TodoController extends Controller
             'completed'  => 'nullable|boolean',
             'status'     => 'nullable|string|in:pending,in_progress,completed',
             'due_date'   => 'sometimes|nullable|date_format:Y-m-d',
+            'attachments' => 'sometimes|array|max:10',
+            'attachments.*' => 'required|file|max:10240',
+            'remove_attachment_ids' => 'sometimes|array',
+            'remove_attachment_ids.*' => 'required|integer',
         ]);
 
-        if (isset($validated['title'])) {
-            $todo->title = trim($validated['title']);
+        $uploadedFiles = $request->file('attachments', []);
+        $removeAttachmentIds = array_values(array_unique(array_map(
+            'intval',
+            $validated['remove_attachment_ids'] ?? []
+        )));
+        $removingAttachments = $todo->attachments()->whereIn('id', $removeAttachmentIds)->get();
+        if ($removingAttachments->count() !== count($removeAttachmentIds)) {
+            throw ValidationException::withMessages([
+                'remove_attachment_ids' => ['One or more selected files do not belong to this task.'],
+            ]);
         }
-        if (array_key_exists('due_date', $validated)) {
-            $todo->due_date = $validated['due_date'];
-        }
-        if (isset($validated['status'])) {
-            $todo->status = $validated['status'];
-            $todo->completed = ($validated['status'] === 'completed');
-        } elseif (isset($validated['completed'])) {
-            $todo->completed = (bool) $validated['completed'];
-            $todo->status = $todo->completed ? 'completed' : 'pending';
-        }
-        if (isset($validated['user_ids'])) {
-            $todo->users()->sync($validated['user_ids']);
-            $todo->user_id = !empty($validated['user_ids']) ? $validated['user_ids'][0] : null;
-            $this->recordAssignmentChanges(
-                $todo,
-                $previousUserIds,
-                $validated['user_ids'],
-                $this->assignmentHandoff($todo, $previousUserIds, $validated['user_ids'])
-            );
-        }
-        $todo->save();
 
-        $todo->load(['user:id,name,email', 'users:id,name,email,role']);
+        $remainingAttachmentCount = $todo->attachments()->count()
+            - $removingAttachments->count()
+            + count($uploadedFiles);
+        if ($remainingAttachmentCount > 10) {
+            throw ValidationException::withMessages([
+                'attachments' => ['A task can have up to 10 files. Remove a file before adding another.'],
+            ]);
+        }
+
+        $storedPaths = [];
+        $removedPaths = [];
+        try {
+            DB::transaction(function () use (
+                $todo,
+                $validated,
+                $previousUserIds,
+                $uploadedFiles,
+                $removeAttachmentIds,
+                &$storedPaths,
+                &$removedPaths
+            ) {
+                if (isset($validated['title'])) {
+                    $todo->title = trim($validated['title']);
+                }
+                if (array_key_exists('due_date', $validated)) {
+                    $todo->due_date = $validated['due_date'];
+                }
+                if (isset($validated['status'])) {
+                    $todo->status = $validated['status'];
+                    $todo->completed = ($validated['status'] === 'completed');
+                } elseif (isset($validated['completed'])) {
+                    $todo->completed = (bool) $validated['completed'];
+                    $todo->status = $todo->completed ? 'completed' : 'pending';
+                }
+                if (isset($validated['user_ids'])) {
+                    $todo->users()->sync($validated['user_ids']);
+                    $todo->user_id = !empty($validated['user_ids']) ? $validated['user_ids'][0] : null;
+                    $this->recordAssignmentChanges(
+                        $todo,
+                        $previousUserIds,
+                        $validated['user_ids'],
+                        $this->assignmentHandoff($todo, $previousUserIds, $validated['user_ids'])
+                    );
+                }
+                $todo->save();
+                $this->storeTodoAttachments($todo, $uploadedFiles, $storedPaths);
+
+                if ($removeAttachmentIds !== []) {
+                    $removedPaths = $todo->attachments()
+                        ->whereIn('id', $removeAttachmentIds)
+                        ->pluck('path')
+                        ->all();
+                    $todo->attachments()->whereIn('id', $removeAttachmentIds)->delete();
+                }
+            });
+        } catch (Throwable $exception) {
+            if ($storedPaths !== [] && !Storage::disk('local')->delete($storedPaths)) {
+                Log::error('Failed to clean up todo attachments after task update failed.', [
+                    'todo_id' => $todo->id,
+                ]);
+            }
+            throw $exception;
+        }
+
+        if ($removedPaths !== [] && !Storage::disk('local')->delete($removedPaths)) {
+            Log::warning('Failed to remove one or more deleted todo attachments.', [
+                'todo_id' => $todo->id,
+            ]);
+        }
+
+        $todo->load(['user:id,name,email', 'users:id,name,email,role', 'attachments']);
         $assignedUsers = $todo->users->map(fn($u) => [
             'id'    => $u->id,
             'name'  => $u->name,
@@ -564,6 +750,7 @@ class TodoController extends Controller
                 'user_id'        => $todo->user_id,
                 'user_ids'       => $userIds,
                 'assigned_users' => $assignedUsers,
+                'attachments'    => $this->todoAttachmentsData($todo),
                 'userName'       => !empty($userNames) ? implode(', ', $userNames) : 'Unassigned',
                 'created_at'     => $todo->created_at ? $todo->created_at->format('d/m/Y h:i A') : '',
             ],
@@ -1184,6 +1371,7 @@ class TodoController extends Controller
                 ]);
             } else {
                 // No remaining users assigned, delete the orphaned task
+                $this->deleteTodoAttachments($todo);
                 $todo->delete();
 
                 return response()->json([
@@ -1195,6 +1383,7 @@ class TodoController extends Controller
         }
 
         // Global delete (when no user_id is passed and requested by admin)
+        $this->deleteTodoAttachments($todo);
         $todo->delete();
 
         return response()->json([

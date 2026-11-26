@@ -925,6 +925,7 @@
                                             <p v-if="task.due_date" class="mt-1 text-[11px] font-semibold text-[#B31942]">
                                                 Due {{ task.due_date }}
                                             </p>
+                                            <TodoAttachmentsManager :todo="task" @updated="updateTodoAttachments" />
                                         </div>
                                         <!-- Mini updating badge -->
                                         <span
@@ -1602,7 +1603,7 @@
                                 'border-2 border-dashed rounded-2xl p-5 transition-all text-center',
                                 fileFormErrors.file
                                     ? 'border-[#B31942] bg-[#FDF0F3]/30'
-                                    : 'border-[#0A3161]/25 bg-[#F8FAFC]'
+                                    : 'border-[#0A3161]/25 bg-[#EAF1F8]'
                             ]"
                         >
                             <!-- Case A: File Selected -->
@@ -1648,7 +1649,7 @@
                                         type="button"
                                         @click="triggerUploadType('file')"
                                         class="flex flex-col items-center justify-center p-3 rounded-2xl bg-white hover:bg-[#EAF1F8] border border-gray-200 hover:border-[#0A3161] shadow-2xs hover:shadow-xs transition-all cursor-pointer group/btn"
-                                        title="Upload PDF, Excel, Word, or CSV"
+                                        title="Upload documents and engineering design files"
                                     >
                                         <div class="w-11 h-11 rounded-xl bg-[#0A3161] text-white flex items-center justify-center shadow-xs group-hover/btn:scale-105 transition-transform">
                                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1656,7 +1657,7 @@
                                             </svg>
                                         </div>
                                         <span class="text-xs font-bold text-[#0A3161] mt-2">File</span>
-                                        <span class="text-[10px] text-gray-400 font-medium">PDF, DOC, XLS</span>
+                                        <span class="text-[10px] text-gray-400 font-medium">Docs, CAD, 3D, AI, PSD</span>
                                     </button>
 
                                     <!-- 2. Image / Photo Button -->
@@ -1673,7 +1674,7 @@
                                             </svg>
                                         </div>
                                         <span class="text-xs font-bold text-[#0A3161] mt-2">Image</span>
-                                        <span class="text-[10px] text-gray-400 font-medium">Up to 10 images</span>
+                                        <span class="text-[10px] text-gray-400 font-medium">PNG, JPG, SVG, GIF</span>
                                     </button>
 
                                     <!-- 3. Video Button -->
@@ -1706,7 +1707,7 @@
                             ref="modalDocInputRef"
                             type="file"
                             multiple
-                            accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.rtf,.ppt,.pptx,.odt,.ods,.odp,.pages,.numbers,.keynote,.zip,.rar,.7z,.tar,.gz,.json,.xml,.yaml,.yml,.sql,.md,.ai,.psd,.eps,.indd,.sketch,.fig,.eml,.msg,.vcf,.ics,.mp3,.wav,.flac,.aac,.wma,.m4a"
+                            accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.rtf,.ppt,.pptx,.odt,.ods,.odp,.pages,.numbers,.keynote,.zip,.rar,.7z,.tar,.gz,.json,.xml,.yaml,.yml,.sql,.md,.ai,.psd,.psb,.eps,.indd,.sketch,.fig,.eml,.msg,.vcf,.ics,.mp3,.wav,.flac,.aac,.wma,.m4a,.dwg,.dxf,.dwt,.dws,.step,.stp,.iges,.igs,.stl,.obj,.3mf,.3ds,.fbx,.dae,.glb,.gltf,.sldprt,.sldasm,.slddrw,.slddrt,.sldblk,.sldlfp,.sldmat,.ipt,.iam,.idw,.ipn,.f3d,.f3z,.prt,.asm,.drw,.x_t,.x_b,.sat,.sab,.3dm,.skp,.jt,.3dxml,.bip,.ksp,.ifc,.rvt,.rfa,.nwd,.nwc,.stepz,.stpz,.catpart,.catproduct,.catdrawing,.par,.asmx,.dft,.u3d,.wrl"
                             @change="e => onSpecificFileSelected(e, 'file')"
                             class="hidden"
                         >
@@ -1799,6 +1800,7 @@
                         class="w-full px-3.5 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#0A3161]/30 focus:border-[#0A3161]"
                     >
                     <p class="mt-1 text-[11px] text-gray-500">The task will be marked complete after this date.</p>
+                    <TodoAttachmentPicker v-model="newTaskFiles" :disabled="isSubmittingTask" />
                     <p v-if="taskFormError" class="text-xs font-bold text-[#B31942] mb-3 flex items-center space-x-1">
                         <span>{{ taskFormError }}</span>
                     </p>
@@ -1833,6 +1835,8 @@ import { ref, computed, watch, onMounted } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import TodoAttachmentPicker from '@/Components/TodoAttachmentPicker.vue';
+import TodoAttachmentsManager from '@/Components/TodoAttachmentsManager.vue';
 
 const layoutRef = ref(null);
 
@@ -2726,6 +2730,15 @@ function onSpecificFileSelected(e, expectedType) {
     ];
     const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'tiff', 'heic'];
     const VIDEO_EXTENSIONS = ['mp4', 'webm', 'ogg', 'mov', 'mkv', 'avi', '3gp', 'wmv', 'flv', 'm4v'];
+    const FILE_ONLY_EXTENSIONS = [
+        'ai', 'psd', 'psb', 'eps', 'indd', 'sketch', 'fig',
+        'dwg', 'dxf', 'dwt', 'dws', 'step', 'stp', 'iges', 'igs', 'stl', 'obj', '3mf', '3ds',
+        'fbx', 'dae', 'glb', 'gltf', 'sldprt', 'sldasm', 'slddrw', 'slddrt', 'sldblk', 'sldlfp',
+        'sldmat', 'ipt', 'iam', 'idw', 'ipn', 'f3d', 'f3z', 'prt', 'asm', 'drw', 'x_t', 'x_b',
+        'sat', 'sab', '3dm', 'skp', 'jt', '3dxml', 'bip', 'ksp', 'ifc', 'rvt', 'rfa', 'nwd',
+        'nwc', 'stepz', 'stpz', 'catpart', 'catproduct', 'catdrawing', 'par', 'asmx', 'dft',
+        'u3d', 'wrl',
+    ];
     const MAX_FILES_PER_TYPE = 10;
     const MAX_FILE_SIZE = 50 * 1024 * 1024;
     const pickedFiles = Array.from(e.target.files || []);
@@ -2740,11 +2753,13 @@ function onSpecificFileSelected(e, expectedType) {
     for (const file of pickedFiles) {
         const ext = file.name.split('.').pop()?.toLowerCase() || '';
         const mime = file.type || '';
-        const category = mime.startsWith('image/') || IMAGE_EXTENSIONS.includes(ext)
-            ? 'image'
-            : mime.startsWith('video/') || VIDEO_EXTENSIONS.includes(ext)
-                ? 'video'
-                : 'file';
+        const category = FILE_ONLY_EXTENSIONS.includes(ext)
+            ? 'file'
+            : mime.startsWith('image/') || IMAGE_EXTENSIONS.includes(ext)
+                ? 'image'
+                : mime.startsWith('video/') || VIDEO_EXTENSIONS.includes(ext)
+                    ? 'video'
+                    : 'file';
 
         if (category !== expectedType) {
             fileFormErrors.value.file = `Please select valid ${expectedType === 'image' ? 'image' : expectedType === 'video' ? 'video' : 'document'} files.`;
@@ -2935,9 +2950,9 @@ function createDemoPhotoBlob(name) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
     <rect width="100%" height="100%" fill="#0A3161"/>
     <circle cx="640" cy="300" r="130" fill="#ffffff" fill-opacity="0.12"/>
-    <path d="M640 220l-60 80h120z M580 300l-50 70h220z" fill="#93c5fd" opacity="0.6"/>
+    <path d="M640 220l-60 80h120z M580 300l-50 70h220z" fill="#EAF1F8" opacity="0.6"/>
     <text x="640" y="430" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="34" font-weight="bold" fill="#ffffff" text-anchor="middle">${name}</text>
-    <text x="640" y="480" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="18" fill="#93c5fd" text-anchor="middle">Employee Relationship Management • Logistics Photo</text>
+    <text x="640" y="480" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="18" fill="#EAF1F8" text-anchor="middle">Employee Relationship Management • Logistics Photo</text>
 </svg>`;
     return new Blob([svg], { type: 'image/svg+xml' });
 }
@@ -2965,9 +2980,9 @@ function createDemoVideoBlob(name) {
                     ctx.textAlign = 'center';
                     ctx.fillText(name, 320, 150);
                     ctx.font = '16px sans-serif';
-                    ctx.fillStyle = '#93c5fd';
+                    ctx.fillStyle = '#EAF1F8';
                     ctx.fillText('Employee Relationship Management • Video Playback', 320, 190);
-                    ctx.fillStyle = '#cbd5e1';
+                    ctx.fillStyle = '#EAF1F8';
                     ctx.font = '13px sans-serif';
                     ctx.fillText(`Frame ${frame} / 25`, 320, 230);
                 }
@@ -3320,12 +3335,14 @@ const filteredFolderTasks = computed(() => {
 const showAddTaskModal = ref(false);
 const newTaskTitle = ref('');
 const newTaskDueDate = ref('');
+const newTaskFiles = ref([]);
 const taskFormError = ref('');
 const isSubmittingTask = ref(false);
 
 function openAddTaskModal() {
     newTaskTitle.value = '';
     newTaskDueDate.value = '';
+    newTaskFiles.value = [];
     taskFormError.value = '';
     showAddTaskModal.value = true;
 }
@@ -3339,14 +3356,16 @@ async function addTaskSubmit() {
     }
     isSubmittingTask.value = true;
     try {
-        const res = await axios.post('/api/v1/todos', {
-            title: title,
-            due_date: newTaskDueDate.value || null,
-            user_id: currentUser.value?.id || null,
-        });
+        const payload = new FormData();
+        payload.append('title', title);
+        if (newTaskDueDate.value) payload.append('due_date', newTaskDueDate.value);
+        if (currentUser.value?.id) payload.append('user_id', currentUser.value.id);
+        newTaskFiles.value.forEach((file) => payload.append('attachments[]', file));
+        const res = await axios.post('/api/v1/todos', payload);
         if (res.data?.status === 'success' && res.data.data) {
             tasks.value.unshift(res.data.data);
             showAddTaskModal.value = false;
+            newTaskFiles.value = [];
             layoutRef.value?.triggerToast(`Task "${res.data.data.title}" saved!`);
         }
     } catch (err) {
@@ -3355,6 +3374,11 @@ async function addTaskSubmit() {
     } finally {
         isSubmittingTask.value = false;
     }
+}
+
+function updateTodoAttachments(updatedTodo) {
+    const task = tasks.value.find((item) => Number(item.id) === Number(updatedTodo.id));
+    if (task) task.attachments = updatedTodo.attachments || [];
 }
 
 async function onTaskStatusChange(task, newStatus) {

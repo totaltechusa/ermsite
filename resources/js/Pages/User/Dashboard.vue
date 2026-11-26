@@ -150,6 +150,57 @@
                 </div>
             </div>
 
+            <section class="rounded-2xl border border-[#0A3161]/15 bg-white p-5 shadow-2xs sm:p-6">
+                <div class="mb-4 flex flex-col gap-3">
+                    <div>
+                        <h2 class="text-xl font-extrabold text-[#B31942]">My activity</h2>
+                        <p class="mt-1 text-xs text-[#0A3161]/70">Only your tasks, folders, and files are included.</p>
+                    </div>
+                    <div class="flex flex-wrap items-end gap-2">
+                        <div class="flex flex-wrap gap-1.5">
+                            <button
+                                v-for="period in activityPeriods"
+                                :key="period.id"
+                                type="button"
+                                @click="loadPersonalActivity(period.id)"
+                                :aria-pressed="activityPeriod === period.id"
+                                :class="[
+                                    'rounded-full px-3 py-1.5 text-xs font-bold transition-colors',
+                                    activityPeriod === period.id
+                                        ? 'bg-[#0A3161] text-white'
+                                        : 'bg-[#EAF1F8] text-[#0A3161] hover:bg-[#dce8f4]'
+                                ]"
+                            >
+                                {{ period.label }}
+                            </button>
+                        </div>
+                        <label class="text-xs font-semibold text-[#0A3161]">
+                            From
+                            <input v-model="activityFromDate" type="date" class="mt-1 block rounded-lg border border-[#0A3161]/20 px-2.5 py-1.5 text-sm">
+                        </label>
+                        <label class="text-xs font-semibold text-[#0A3161]">
+                            To
+                            <input v-model="activityToDate" type="date" class="mt-1 block rounded-lg border border-[#0A3161]/20 px-2.5 py-1.5 text-sm">
+                        </label>
+                        <button
+                            type="button"
+                            @click="loadPersonalActivity('custom')"
+                            :disabled="isLoadingActivity || !activityFromDate || !activityToDate"
+                            class="rounded-lg bg-[#B31942] px-3.5 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            Apply dates
+                        </button>
+                    </div>
+                </div>
+                <ActivityChart
+                    title="Tasks, folders, and files"
+                    :series="activitySeries"
+                    :metrics="activityMetrics"
+                    :loading="isLoadingActivity"
+                    :error="activityError"
+                />
+            </section>
+
             <!-- Main 2-Column Layout: Left (Tasks / To-Dos) & Right (Folders & Documents) -->
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
@@ -275,6 +326,7 @@
                                         <p v-if="task.due_date" class="mt-1 text-[11px] font-semibold text-[#B31942]">
                                             Due {{ task.due_date }}
                                         </p>
+                                        <TodoAttachmentsManager :todo="task" @updated="updateTodoAttachments" />
                                     </div>
                                 </div>
 
@@ -658,6 +710,7 @@
                             >
                             <p class="mt-1 text-[11px] text-gray-500">The task will be marked complete after this date.</p>
                         </div>
+                        <TodoAttachmentPicker v-model="newTaskFiles" :disabled="isSubmittingTask" />
                         <div class="flex justify-end space-x-2.5 pt-3 border-t border-gray-100">
                             <button
                                 type="button"
@@ -867,7 +920,7 @@
                             <label class="block text-xs font-bold text-[#0A3161] mb-1.5">Select File *</label>
                             <div
                                 @click="triggerFileInput"
-                                class="border-2 border-dashed border-[#0A3161]/25 hover:border-[#0A3161] rounded-2xl p-5 text-center cursor-pointer bg-[#F8FAFC] hover:bg-[#EAF1F8]/50 transition-all flex flex-col items-center justify-center space-y-2 group"
+                                class="border-2 border-dashed border-[#0A3161]/25 hover:border-[#0A3161] rounded-2xl p-5 text-center cursor-pointer bg-[#EAF1F8] hover:bg-[#EAF1F8]/50 transition-all flex flex-col items-center justify-center space-y-2 group"
                             >
                                 <div class="w-10 h-10 rounded-xl bg-[#0A3161] text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
                                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -925,7 +978,7 @@
         </div>
         <div v-if="showTaskHistory" class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-3 sm:p-5 backdrop-blur-[2px]" @click.self="showTaskHistory = false">
             <section class="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_-20px_rgba(15,23,42,0.5)]">
-                <header class="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-[#F4F8FC] to-white px-5 py-4 sm:px-6">
+                <header class="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-[#EAF1F8] to-white px-5 py-4 sm:px-6">
                     <div class="flex min-w-0 items-start gap-3">
                         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0A3161] text-white shadow-sm">
                             <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1030,10 +1083,13 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import ActivityChart from '@/Components/ActivityChart.vue';
+import TodoAttachmentPicker from '@/Components/TodoAttachmentPicker.vue';
+import TodoAttachmentsManager from '@/Components/TodoAttachmentsManager.vue';
 
 const page = usePage();
 const layoutRef = ref(null);
@@ -1091,6 +1147,60 @@ const props = defineProps({
 });
 
 const authUser = computed(() => page.props.auth?.user);
+
+const activityPeriods = [
+    { id: '7days', label: '7 days' },
+    { id: '30days', label: '30 days' },
+    { id: '90days', label: '90 days' },
+    { id: 'alltime', label: 'All time' },
+];
+const activityMetrics = [
+    { key: 'todos', label: 'Todos', color: '#B31942' },
+    { key: 'folders', label: 'Folders', color: '#0A3161' },
+    { key: 'files', label: 'Files', color: '#B31942' },
+];
+const activityPeriod = ref('30days');
+const activitySeries = ref([]);
+const isLoadingActivity = ref(false);
+const activityError = ref('');
+const activityRange = (() => {
+    const to = new Date();
+    const from = new Date(to);
+    from.setDate(from.getDate() - 29);
+    const format = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    return { from: format(from), to: format(to) };
+})();
+const activityFromDate = ref(activityRange.from);
+const activityToDate = ref(activityRange.to);
+
+async function loadPersonalActivity(period = activityPeriod.value) {
+    activityPeriod.value = period;
+    activityError.value = '';
+    const params = period === 'custom'
+        ? { period, from_date: activityFromDate.value, to_date: activityToDate.value }
+        : { period };
+    if (period === 'custom' && activityFromDate.value > activityToDate.value) {
+        activityError.value = 'The start date must be on or before the end date.';
+        layoutRef.value?.triggerToast(activityError.value);
+        return;
+    }
+
+    isLoadingActivity.value = true;
+    try {
+        const response = await axios.get('/api/v1/dashboard', { params });
+        if (response.data?.status === 'success') {
+            activitySeries.value = response.data.data?.activity || [];
+        }
+    } catch (error) {
+        console.error('Failed to load personal dashboard activity:', error);
+        activityError.value = error.response?.data?.message || 'Unable to load your activity data.';
+        layoutRef.value?.triggerToast(activityError.value);
+    } finally {
+        isLoadingActivity.value = false;
+    }
+}
+
+onMounted(() => loadPersonalActivity());
 
 // Email verification resend state
 const isResendingVerification = ref(false);
@@ -1268,6 +1378,7 @@ async function loadUserTasks(pageNumber = 1) {
                 completed: task.completed,
                 date: task.created_at,
                 due_date: task.due_date,
+                attachments: task.attachments || [],
             }));
             taskPagination.value = response.data.pagination;
             userTaskCounts.value = response.data.counts;
@@ -1409,12 +1520,14 @@ const showAddTaskModal = ref(false);
 const newTaskTitle = ref('');
 const newTaskStatus = ref('pending');
 const newTaskDueDate = ref('');
+const newTaskFiles = ref([]);
 const isSubmittingTask = ref(false);
 
 function openAddTaskModal() {
     newTaskTitle.value = '';
     newTaskStatus.value = 'pending';
     newTaskDueDate.value = '';
+    newTaskFiles.value = [];
     showAddTaskModal.value = true;
 }
 
@@ -1422,18 +1535,22 @@ async function saveNewTaskSubmit() {
     if (!newTaskTitle.value.trim()) return;
     isSubmittingTask.value = true;
     try {
-        const res = await axios.post('/api/v1/todos', {
-            title: newTaskTitle.value.trim(),
-            status: newTaskStatus.value,
-            completed: newTaskStatus.value === 'completed',
-            due_date: newTaskDueDate.value || null,
-            user_ids: [authUser.value?.id],
-            user_id: authUser.value?.id,
-        });
+        const payload = new FormData();
+        payload.append('title', newTaskTitle.value.trim());
+        payload.append('status', newTaskStatus.value);
+        payload.append('completed', newTaskStatus.value === 'completed' ? '1' : '0');
+        if (newTaskDueDate.value) payload.append('due_date', newTaskDueDate.value);
+        if (authUser.value?.id) {
+            payload.append('user_ids[]', authUser.value.id);
+            payload.append('user_id', authUser.value.id);
+        }
+        newTaskFiles.value.forEach((file) => payload.append('attachments[]', file));
+        const res = await axios.post('/api/v1/todos', payload);
 
         if (res.data?.status === 'success' && res.data.data) {
             showAddTaskModal.value = false;
             newTaskDueDate.value = '';
+            newTaskFiles.value = [];
             layoutRef.value?.triggerToast('Task created successfully');
             await loadUserTasks(1);
         }
@@ -1443,6 +1560,11 @@ async function saveNewTaskSubmit() {
     } finally {
         isSubmittingTask.value = false;
     }
+}
+
+function updateTodoAttachments(updatedTodo) {
+    const task = taskList.value.find((item) => Number(item.id) === Number(updatedTodo.id));
+    if (task) task.attachments = updatedTodo.attachments || [];
 }
 
 // Modal 2: Create Folder

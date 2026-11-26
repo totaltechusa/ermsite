@@ -30,7 +30,7 @@ export default defineConfig({
         strictPort: true,
         cors: true,
         hmr: {
-            host: process.env.VITE_HMR_HOST || '192.168.1.5',
+            host: process.env.VITE_HMR_HOST || '192.168.1.3',
         },
         watch: {
             ignored: ['**/storage/framework/views/**'],

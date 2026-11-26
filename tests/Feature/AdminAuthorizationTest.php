@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Folder;
 use App\Models\FolderFile;
+use App\Models\FolderSubfolder;
 use App\Models\Todo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -144,6 +145,13 @@ class AdminAuthorizationTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin']);
         $ownFolder = Folder::create(['user_id' => $user->id, 'name' => 'My documents']);
         $otherFolder = Folder::create(['user_id' => $otherUser->id, 'name' => 'Private']);
+        FolderSubfolder::create(['folder_id' => $otherFolder->id, 'name' => 'Policies']);
+        FolderFile::create([
+            'folder_id' => $otherFolder->id,
+            'user_id' => $otherUser->id,
+            'name' => 'policy.pdf',
+            'sub_folder' => 'Policies',
+        ]);
         Storage::disk('public')->put('uploads/private.pdf', '%PDF-1.4 test');
         FolderFile::create([
             'folder_id' => $ownFolder->id,
@@ -179,15 +187,25 @@ class AdminAuthorizationTest extends TestCase
         $this->actingAs($user)
             ->getJson("/api/v1/admin/users/{$otherUser->id}/folders-files")
             ->assertForbidden();
+        $this->actingAs($user)
+            ->getJson("/api/v1/admin/users/{$otherUser->id}/folder-tree")
+            ->assertForbidden();
 
         $this->actingAs($admin)
             ->getJson("/api/v1/admin/users/{$otherUser->id}/folders-files")
             ->assertOk()
             ->assertJsonPath('folders.0.id', $otherFolder->id);
         $this->actingAs($admin)
+            ->getJson("/api/v1/admin/users/{$otherUser->id}/folder-tree")
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $otherFolder->id)
+            ->assertJsonPath('data.0.subfolders.0.name', 'Policies')
+            ->assertJsonPath('data.0.files.0.name', 'policy.pdf')
+            ->assertJsonPath('data.0.files.0.sub_folder', 'Policies');
+        $this->actingAs($admin)
             ->getJson("/api/v1/admin/users/{$otherUser->id}/folders/{$otherFolder->id}/subfolders")
             ->assertOk()
-            ->assertJsonPath('pagination.total', 0);
+            ->assertJsonPath('pagination.total', 1);
         $this->actingAs($admin)
             ->getJson("/api/v1/admin/users/{$otherUser->id}/folders/{$ownFolder->id}/files")
             ->assertNotFound();
@@ -273,7 +291,7 @@ class AdminAuthorizationTest extends TestCase
         $token = $user->createToken('test-device')->plainTextToken;
 
         $this->actingAs($user)
-            ->withHeader('Origin', 'http://192.168.1.5:8080')
+            ->withHeader('Origin', 'http://192.168.1.3:8080')
             ->postJson('/api/v1/account/deactivate')
             ->assertOk()
             ->assertJsonPath('message', 'Your account has been deactivated.');
@@ -285,7 +303,7 @@ class AdminAuthorizationTest extends TestCase
         $this->withToken($token)
             ->getJson('/api/v1/auth/me')
             ->assertUnauthorized();
-        $this->withHeader('Origin', 'http://192.168.1.5:8080')
+        $this->withHeader('Origin', 'http://192.168.1.3:8080')
             ->getJson('/api/v1/auth/me')
             ->assertUnauthorized();
     }

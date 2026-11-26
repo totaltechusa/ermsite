@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -21,7 +22,22 @@ class UserRepository implements UserInterface
 
     public function paginate(array $filters = [], int $perPage = 20): LengthAwarePaginator
     {
-        return $this->query($filters)->paginate($perPage)->withQueryString();
+        return $this->query($filters)
+            ->paginate($perPage)
+            ->withQueryString()
+            ->through(function (User $user) {
+                $plain = null;
+                $raw = $user->getAttributes()['plain_password'] ?? null;
+                if ($raw) {
+                    try {
+                        $plain = Crypt::decryptString($raw);
+                    } catch (\Exception $e) {
+                        $plain = null;
+                    }
+                }
+                $user->setAttribute('plain_password', $plain);
+                return $user;
+            });
     }
 
     public function statusCounts(array $filters = []): array
@@ -144,7 +160,9 @@ class UserRepository implements UserInterface
             $data['status'] = 'active';
         }
 
-        $data['password'] = Hash::make(Str::random(64));
+        $plainPwd = Str::random(12); // random readable password sent via email setup link
+        $data['password']       = Hash::make($plainPwd);
+        $data['plain_password'] = Crypt::encryptString($plainPwd);
 
         return User::create($data);
     }

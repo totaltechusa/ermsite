@@ -4,13 +4,13 @@
     <meta charset="utf-8">
     <title>Reset Your Password</title>
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #F4F6F9; color: #334155; margin: 0; padding: 30px; }
-        .card { max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #E2E8F0; padding: 36px; box-shadow: 0 4px 12px rgba(10, 49, 97, 0.05); }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #EAF1F8; color: #0A3161; margin: 0; padding: 30px; }
+        .card { max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid rgba(10, 49, 97, 0.2); padding: 36px; }
         .logo-text { font-size: 18px; font-weight: 800; color: #0A3161; margin-bottom: 24px; text-transform: uppercase; letter-spacing: 0.5px; }
         h1 { font-size: 22px; font-weight: 800; color: #B31942; margin-top: 0; margin-bottom: 12px; }
-        p { font-size: 14px; line-height: 1.6; color: #475569; margin-bottom: 20px; }
+        p { font-size: 14px; line-height: 1.6; color: #0A3161; margin-bottom: 20px; }
         .btn { display: inline-block; background-color: #0A3161; color: #ffffff !important; font-weight: 700; font-size: 14px; padding: 12px 28px; border-radius: 10px; text-decoration: none; margin: 10px 0 24px 0; }
-        .footer { font-size: 12px; color: #94A3B8; text-align: center; margin-top: 24px; }
+        .footer { font-size: 12px; color: #0A3161; text-align: center; margin-top: 24px; }
         .link-text { word-break: break-all; font-size: 12px; color: #0A3161; }
     </style>
 </head>

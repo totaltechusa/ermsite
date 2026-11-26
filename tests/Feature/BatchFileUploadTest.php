@@ -46,6 +46,37 @@ class BatchFileUploadTest extends TestCase
         $this->assertSame(30, $user->fresh()->total_files);
     }
 
+    public function test_it_accepts_common_cad_and_engineering_design_formats(): void
+    {
+        Storage::fake('public');
+        $user = User::factory()->create();
+        $folder = Folder::create(['user_id' => $user->id, 'name' => 'Engineering']);
+        $extensions = [
+            'sldprt', 'sldasm', 'slddrw', 'dwg', 'dxf', 'step', 'stp', 'iges', 'igs', 'stl',
+            '3mf', 'obj', '3ds', 'fbx', 'ipt', 'iam', 'idw', 'ipn', 'x_t', 'x_b',
+            'sat', 'sab', '3dm', 'skp', 'jt', 'bip', 'ksp', 'ai', 'psd', 'psb',
+        ];
+
+        foreach (array_chunk($extensions, 10) as $batch) {
+            $files = array_map(
+                fn (string $extension) => UploadedFile::fake()->create("design.{$extension}", 10, 'application/octet-stream'),
+                $batch,
+            );
+            $names = array_map(fn (string $extension) => "design.{$extension}", $batch);
+
+            $this->actingAs($user)->post('/api/v1/files/batch', [
+                'folder_id' => $folder->id,
+                'user_id' => $user->id,
+                'file_count' => count($files),
+                'files' => $files,
+                'names' => $names,
+            ])->assertCreated();
+        }
+
+        $this->assertDatabaseCount('folder_files', count($extensions));
+        $this->assertSame(count($extensions), $user->fresh()->total_files);
+    }
+
     public function test_it_rejects_more_than_ten_images_in_a_batch(): void
     {
         $user = User::factory()->create();

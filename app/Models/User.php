@@ -25,6 +25,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'name',
         'email',
         'password',
+        'plain_password',
         'role',
         'status',
         'first_name',
@@ -116,6 +117,14 @@ class User extends Authenticatable implements MustVerifyEmail
     public function files(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(FolderFile::class);
+    }
+
+    public function chatConversations(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(ChatConversation::class, 'chat_conversation_user', 'user_id', 'conversation_id')
+            ->withPivot('hidden_at')
+            ->wherePivotNull('hidden_at')
+            ->withTimestamps();
     }
 
     protected static function booted()

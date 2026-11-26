@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ChatController;
 use App\Http\Controllers\FolderController;
 use App\Http\Controllers\TodoController;
 use App\Http\Controllers\UserController;
@@ -13,7 +14,7 @@ use Illuminate\Support\Facades\Route;
 
 
 Route::get('/dssd', function () {
-    return Hash::make('Test@123');
+    return Hash::make('Admin@123');
 });
 
 Route::middleware('guest')->group(function () {
@@ -55,6 +56,7 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::get('/dashboard', [UserController::class, 'dashboardPage'])->name('dashboard');
+    Route::get('/chat', [ChatController::class, 'page'])->name('chat.index');
 
     // Dedicated User Panel Routes
     Route::get('/my-folders', [UserController::class, 'myFoldersPage'])->name('user.folders');
